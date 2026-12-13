@@ -18,6 +18,7 @@ struct HomePage: View {
     /// while Home is actually visible.
     var isActiveTab: Bool = true
 
+    @EnvironmentObject private var focusController: FocusViewModel
     @EnvironmentObject private var sessionTimer: SessionTimerViewModel
     @EnvironmentObject private var sessionRecording: SessionRecordingViewModel
     @Environment(\.scenePhase) private var scenePhase
@@ -31,6 +32,7 @@ struct HomePage: View {
     @AppStorage("homeTipStartSeen") private var tipStartSeen = false
 
     @State private var showSettings = false
+    @State private var showSelectionLimit = false
 
     /// false = home card; true = full-screen session. Drives the enlarge transition.
     @State private var sessionActive = false
@@ -210,6 +212,12 @@ struct HomePage: View {
         .onChange(of: isReadyToRecord) { _, ready in
             if ready { tipDurationSeen = true }   // first duration set → drop the setup tip for good
         }
+        .alert("Update blocked apps", isPresented: $showSelectionLimit) {
+            Button("Choose apps") { showSettings = true }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("Your saved selection exceeds 50 apps. Choose up to 50 apps individually before starting a session.")
+        }
         .fullScreenCover(isPresented: $showSettings) {
             SettingsScreen()
         }
@@ -217,6 +225,10 @@ struct HomePage: View {
 
     private func startSession() {
         guard isReadyToRecord, sessionRecording.cameraReady else { return }
+        guard !focusController.requiresAppReselection else {
+            showSelectionLimit = true
+            return
+        }
         sessionRecording.noteHomePreviewInteraction()
         tipStartSeen = true   // first session start → drop the "start" tip for good
         sessionTimer.configure(hours: hours, minutes: minutes, seconds: seconds)

@@ -183,22 +183,25 @@ Open My Sessions with an existing generated monthly recap. Check its Rewind row 
 
 ## Onboarding picker and Home glow — issues #84–#87
 
-### Background and previous behavior
-Enabled onboarding buttons used dark gray. The phone illustration shadow could duplicate its outline. The app picker counted an entire category as one selection. Home's glow displayed hard circle edges because asset compilation omitted SVG blur filters.
+### Background and changes
+Enabled onboarding buttons used dark gray. The phone illustration shadow could duplicate its outline. The app picker counted categories and websites toward its three-app minimum. Home's glow displayed hard circle edges because asset compilation omitted SVG blur filters.
 
-### Changes
-Use black enabled buttons, composite the phone illustration before its shadow, configure native selections to include category apps, count app tokens for the three-app gate, restore saved tokens with category expansion enabled, and apply a scaled 50-point blur to the Home glow. Category restoration is the main compatibility point to inspect.
+Use black enabled buttons, composite the phone illustration before its shadow, count individual app tokens for the three-app gate, and apply a scaled 50-point blur to Home's glow.
+
+Following review, the owner chose individual app selection rather than whole-category expansion. Every picker submits changes through FocusViewModel's validated binding. Reject new whole categories and app additions above 50, with picker guidance. Preserve legacy categories, allow their removal, and convert prior expanded selections into explicit app tokens. Oversized saved app sets remain editable; gradual reductions are allowed, and Home prompts for correction before recording. App-specific breaks also exempt their token from legacy category shielding. Monitor expiry restores complete protection as before.
+
+### Review
+All five requested passes completed. Complexity/design review found and fixed the overlap between expanded app shields and category shields, and the over-limit migration's initial loss of protection. Independent read-only RAMA rereview found no remaining concrete issue. Database/App Group storage keeps its keys and schema; selection hydration changes. S3, Redis, queues and configuration are untouched. Designed-module review is not applicable because no module implementation, registry or contract was added. Ponytail found no unnecessary abstraction or dependency.
+
+No repository complexity gate exists. Lizard 1.24.0 reports applyShield 5 before/after, engage 2 before/after, Home.startSession 2 to 3, and new updateSelection 4. Added guards implement the requested selection rule; no extraction is needed. No new per-item I/O, pagination or concurrency. Blur rendering cost was not benchmarked.
 
 ### Verification
-- Signed RushHourDev / Dev device build passed with Xcode 27.2.
-- Physical iPhone 17 on iOS 27.0.1 showed black enabled buttons and a clean illustration outline.
-- Actual-phone Social category selection counted 18 apps and enabled Continue. Clearing it counted zero and disabled Continue. Selecting an individual app increased the count from three to four.
-- Earlier simulator before/after renders showed that blur removed hard circle edges. Device screen sharing showed a smooth glow over a black preview. After screen sharing stopped, the user confirmed that the physical-phone camera was visible and the gradient was smooth. The final live-camera result is user-observed.
-- Whitespace validation passed with git diff --check.
-- Older saved category selections were not exercised in a separate migration test. Blur rendering cost was not benchmarked.
+- Signed RushHourDev / Dev device build passed with Xcode 27.2 after the review correction.
+- 22 temporary checks of extracted production methods passed using Screen Time/storage boundary doubles. They cover 0/2/3/49/50/51 app boundaries, category rejection, legacy category removal, persistence, expanded and oversized saved selections, app/category breaks, reblocking, and Home's over-limit start guard. These do not exercise the native picker or OS enforcement.
+- Existing scripts/check-shield-breaks.py passed all 12 checks after repairing its missing showResumeReminder fixture property. No new repository tests were added.
+- Physical iPhone 17 on iOS 27.0.1 previously showed black enabled buttons and a clean illustration outline. The earlier category-expansion build counted Social as 18 apps; that behavior is superseded by the owner's app-by-app selection decision and does not verify final picker validation.
+- Earlier simulator before/after renders showed blur removed hard circle edges. After Mac screen sharing stopped, the user confirmed the physical-phone camera was visible and the gradient was smooth. That final live-camera result is user-observed.
+- Whitespace check passed. The revised native picker and actual-device app break remain pending because the iPhone development connection timed out. Live VoiceOver and blur performance are unverified.
 
 ### How to verify
-Run the RushHourDev scheme with the Dev configuration. Inspect onboarding buttons and artwork, authorize Screen Time and compare category/individual app counts, then finish setup and set Home to 1:00:00 with camera access allowed and Mac phone-screen sharing stopped. Inspect the glow over a lit scene.
-
-### Time complexity
-The Part 1 smell scan found no new application loop, per-item external call, pagination, or concurrency shape. App count reads a set count. Native FamilyControls performs category expansion. Compositing and blur add visual rendering work whose cost was not measured.
+Build RushHourDev with Dev configuration. In onboarding, expand a category and choose apps individually. Two apps must leave Continue disabled; three enable it. A whole-category attempt must keep the previous selection and explain individual selection. Check the 50-app limit and repeat through Settings. Start a focus session and grant one app a break; only that app should unlock, then reblock when the break ends. Test an oversized saved selection prompts for correction before recording. Set Home to 1:00:00 with camera access allowed and Mac screen sharing stopped, then inspect the glow over a lit scene.

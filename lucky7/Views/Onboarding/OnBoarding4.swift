@@ -22,7 +22,7 @@ import FamilyControls
 struct OnBoarding4: View {
     let onDone: () -> Void
 
-    /// Apps inside a selected category count toward the minimum too.
+    /// The minimum counts individually selected apps.
     static let minimumSelections = 3
 
     #if os(iOS)
@@ -85,10 +85,10 @@ struct OnBoarding4: View {
     @ViewBuilder
     private var pickerCard: some View {
         #if os(iOS)
-        // Bound straight to the @Published property, not FocusViewModel's
-        // hand-rolled `selectionBinding` — a fresh Binding(get:set:) is built on
-        // every render, and the picker can end up writing into a stale one.
-        FamilyActivityPicker(selection: $focusController.selection)
+        FamilyActivityPicker(
+            headerText: focusController.selectionGuidance,
+            selection: focusController.selectionBinding
+        )
             .environment(\.colorScheme, .light)
             .scrollContentBackground(.hidden)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -98,7 +98,7 @@ struct OnBoarding4: View {
                 RoundedRectangle(cornerRadius: 24)
                     .stroke(Color.black, lineWidth: 2)
             )
-            .accessibilityLabel("App and category picker")
+            .accessibilityLabel("App picker")
         #else
         // FamilyControls is iOS-only; keep the layout compiling elsewhere.
         RoundedRectangle(cornerRadius: 24)
@@ -142,7 +142,11 @@ struct OnBoarding4: View {
     }
 
     private var hasEnoughSelected: Bool {
-        selectedCount >= Self.minimumSelections
+        #if os(iOS)
+        selectedCount >= Self.minimumSelections && !focusController.requiresAppReselection
+        #else
+        false
+        #endif
     }
 
     private var footerText: String {

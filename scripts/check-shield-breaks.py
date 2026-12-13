@@ -67,7 +67,7 @@ enum SharedJailbreakStore {
 }
 final class Probe {
     var pendingPrompt: PendingPrompt?, unlock: UnlockInfo?, breakBlockedInfo: BreakBlockedInfo?
-    var showBreakSaveError = false
+    var showBreakSaveError = false, showResumeReminder = false
     let modelContext = Context(), focusController = FocusViewModel(), sessionTimer = SessionTimer()
     func cancelShieldFallbackNotifications() {}
 ''' + '\n'.join(method(recording, x) for x in [

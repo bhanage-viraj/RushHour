@@ -18,7 +18,8 @@ import UIKit
 
 @MainActor
 final class FocusViewModel: ObservableObject {
-    @Published var selection = FamilyActivitySelection(includeEntireCategory: true)
+    @Published private(set) var selection = FamilyActivitySelection()
+    @Published private(set) var selectionGuidance = "Open a category and choose apps individually (up to 50 apps)."
     @Published private(set) var isEngaged = false
     @Published private(set) var isRunning = false   // false = paused, e.g. on a distraction
     @Published private(set) var activeBreaks: [Distraction] = []
@@ -27,6 +28,7 @@ final class FocusViewModel: ObservableObject {
     static let breakDuration: TimeInterval = 15 * 60
     static let appGroupId = SharedJailbreakStore.appGroupId
     static let selectionDefaultsKey = "savedFamilyActivitySelection"
+    static let maximumSelectedApps = 50
 
     private let store = ManagedSettingsStore(named: .rushHourFocus)
     private var tickTimer: Timer?
@@ -45,8 +47,11 @@ final class FocusViewModel: ObservableObject {
             || !selection.webDomainTokens.isEmpty
     }
 
-    /// Count apps, including those inside selected categories, for onboarding.
-    /// Category and website tokens are not additional apps.
+    var requiresAppReselection: Bool {
+        selection.applicationTokens.count > Self.maximumSelectedApps
+    }
+
+    /// Only individually selected apps count toward the onboarding minimum.
     var selectedCount: Int {
         selection.applicationTokens.count
     }
@@ -65,14 +70,28 @@ final class FocusViewModel: ObservableObject {
     var selectionBinding: Binding<FamilyActivitySelection> {
         Binding(
             get: { self.selection },
-            set: { self.selection = $0 }
+            set: { self.updateSelection($0) }
         )
+    }
+
+    private func updateSelection(_ proposed: FamilyActivitySelection) {
+        guard proposed.categoryTokens.isSubset(of: selection.categoryTokens) else {
+            selectionGuidance = "Open the category and choose apps individually."
+            return
+        }
+        guard proposed.applicationTokens.count <= Self.maximumSelectedApps
+                || proposed.applicationTokens.count < selection.applicationTokens.count else {
+            selectionGuidance = "You can select up to \(Self.maximumSelectedApps) apps."
+            return
+        }
+        selection = proposed
+        selectionGuidance = "Open a category and choose apps individually (up to 50 apps)."
     }
 
     private let breakActivity = DeviceActivityName("rushhour.break")
 
     func engage() {
-        guard hasSelection else { return }
+        guard hasSelection, !requiresAppReselection else { return }
         SharedJailbreakStore.startSession()
         saveSelectionForMonitor()
         applyShield()
@@ -257,12 +276,17 @@ final class FocusViewModel: ObservableObject {
               let data = defaults.data(forKey: Self.selectionDefaultsKey),
               let decoded = try? JSONDecoder().decode(FamilyActivitySelection.self, from: data)
         else { return }
-        // Older saved selections did not expand categories into their apps.
-        var restored = FamilyActivitySelection(includeEntireCategory: true)
-        restored.applicationTokens = decoded.applicationTokens
-        restored.categoryTokens = decoded.categoryTokens
-        restored.webDomainTokens = decoded.webDomainTokens
-        selection = restored
+        if decoded.applicationTokens.count > Self.maximumSelectedApps {
+            selectionGuidance = "Your saved selection exceeds 50 apps. Choose up to 50 apps individually."
+        }
+        // Keep legacy categories; expanded selections become explicit app selections.
+        selection = decoded
+        if decoded.includeEntireCategory {
+            var restored = FamilyActivitySelection()
+            restored.applicationTokens = decoded.applicationTokens
+            restored.webDomainTokens = decoded.webDomainTokens
+            selection = restored
+        }
     }
 
     private func applyShield() {
@@ -273,7 +297,7 @@ final class FocusViewModel: ObservableObject {
         store.shield.applications = effective.isEmpty ? nil : effective
         store.shield.applicationCategories = (selection.categoryTokens.isEmpty || hasCategoryBreak)
             ? nil
-            : .specific(selection.categoryTokens)
+            : .specific(selection.categoryTokens, except: brokenTokens)
         store.shield.webDomains = selection.webDomainTokens.isEmpty
             ? nil
             : selection.webDomainTokens

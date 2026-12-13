@@ -46,7 +46,7 @@ struct SettingsScreen: View {
             .navigationBarBackButtonHidden(true)
             .toolbar(.hidden, for: .navigationBar)
             #if os(iOS)
-            .familyActivityPicker(isPresented: $showPicker, selection: focusController.selectionBinding)
+            .familyActivityPicker(headerText: focusController.selectionGuidance, isPresented: $showPicker, selection: focusController.selectionBinding)
             .onChange(of: showPicker) { _, presented in
                 if !presented { focusController.persistSelection() }   // save when the picker closes
             }
