@@ -179,3 +179,26 @@ Open My Sessions with an existing generated monthly recap. Check its Rewind row 
 - [x] Asset manifests and vector files validated; whitespace check passed.
 - [x] Installed the signed Dev build on iPhone (3); user replied “done” and requested PR/review after testing.
 - [ ] Live VoiceOver not tested. The existing combined title/duration label and playback hint are preserved; the background is hidden from accessibility.
+
+
+## Onboarding picker and Home glow — issues #84–#87
+
+### Background and previous behavior
+Enabled onboarding buttons used dark gray. The phone illustration shadow could duplicate its outline. The app picker counted an entire category as one selection. Home's glow displayed hard circle edges because asset compilation omitted SVG blur filters.
+
+### Changes
+Use black enabled buttons, composite the phone illustration before its shadow, configure native selections to include category apps, count app tokens for the three-app gate, restore saved tokens with category expansion enabled, and apply a scaled 50-point blur to the Home glow. Category restoration is the main compatibility point to inspect.
+
+### Verification
+- Signed RushHourDev / Dev device build passed with Xcode 27.2.
+- Physical iPhone 17 on iOS 27.0.1 showed black enabled buttons and a clean illustration outline.
+- Actual-phone Social category selection counted 18 apps and enabled Continue. Clearing it counted zero and disabled Continue. Selecting an individual app increased the count from three to four.
+- Earlier simulator before/after renders showed that blur removed hard circle edges. Device screen sharing showed a smooth glow over a black preview. After screen sharing stopped, the user confirmed that the physical-phone camera was visible and the gradient was smooth. The final live-camera result is user-observed.
+- Whitespace validation passed with git diff --check.
+- Older saved category selections were not exercised in a separate migration test. Blur rendering cost was not benchmarked.
+
+### How to verify
+Run the RushHourDev scheme with the Dev configuration. Inspect onboarding buttons and artwork, authorize Screen Time and compare category/individual app counts, then finish setup and set Home to 1:00:00 with camera access allowed and Mac phone-screen sharing stopped. Inspect the glow over a lit scene.
+
+### Time complexity
+The Part 1 smell scan found no new application loop, per-item external call, pagination, or concurrency shape. App count reads a set count. Native FamilyControls performs category expansion. Compositing and blur add visual rendering work whose cost was not measured.

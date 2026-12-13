@@ -71,6 +71,7 @@ struct OnBoarding3: View {
                         RoundedRectangle(cornerRadius: 26.188 * scale)
                             .strokeBorder(.black, lineWidth: 0.671 * scale)
                     }
+                    .compositingGroup()
                     .shadow(color: .black, radius: 0, x: 0, y: 2.686 * scale)
                     .offset(x: -0.65 * scale)
 

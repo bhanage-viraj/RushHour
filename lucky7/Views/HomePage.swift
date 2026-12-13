@@ -119,6 +119,8 @@ struct HomePage: View {
                                     width: HomeDesign.readyGlowSize.width * homeScale,
                                     height: HomeDesign.readyGlowSize.height * homeScale
                                 )
+                                // Asset catalogs omit the SVG's Gaussian blur filter.
+                                .blur(radius: 50 * homeScale)
                                 .position(
                                     x: HomeDesign.readyGlowCenter.x * homeScale,
                                     y: HomeDesign.readyGlowCenter.y * homeScale

@@ -18,11 +18,11 @@ import FamilyControls
 ///   the whole remaining height instead of sharing one padded container
 /// - the picker sits flush inside its card (no padding) so more rows fit
 ///
-/// CONTINUE stays disabled until `minimumSelections` things are picked.
+/// CONTINUE stays disabled until `minimumSelections` apps are picked.
 struct OnBoarding4: View {
     let onDone: () -> Void
 
-    /// Apps, categories and web domains each count as one pick.
+    /// Apps inside a selected category count toward the minimum too.
     static let minimumSelections = 3
 
     #if os(iOS)
@@ -117,7 +117,7 @@ struct OnBoarding4: View {
                 .font(.custom("Special Gothic Expanded One", size: 14))
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color(white: 52 / 255), in: Capsule())
+                .background(Color.black, in: Capsule())
                 .opacity(hasEnoughSelected ? 1 : 0.5)
         }
         .buttonStyle(.plain)

@@ -18,7 +18,7 @@ import UIKit
 
 @MainActor
 final class FocusViewModel: ObservableObject {
-    @Published var selection = FamilyActivitySelection()
+    @Published var selection = FamilyActivitySelection(includeEntireCategory: true)
     @Published private(set) var isEngaged = false
     @Published private(set) var isRunning = false   // false = paused, e.g. on a distraction
     @Published private(set) var activeBreaks: [Distraction] = []
@@ -45,13 +45,10 @@ final class FocusViewModel: ObservableObject {
             || !selection.webDomainTokens.isEmpty
     }
 
-    /// How many things the user picked in the Family Activity picker.
-    /// Apps, whole categories and web domains all count as one pick each —
-    /// onboarding uses this for its "at least 3" gate.
+    /// Count apps, including those inside selected categories, for onboarding.
+    /// Category and website tokens are not additional apps.
     var selectedCount: Int {
         selection.applicationTokens.count
-            + selection.categoryTokens.count
-            + selection.webDomainTokens.count
     }
 
     var selectionSummary: String {
@@ -260,7 +257,12 @@ final class FocusViewModel: ObservableObject {
               let data = defaults.data(forKey: Self.selectionDefaultsKey),
               let decoded = try? JSONDecoder().decode(FamilyActivitySelection.self, from: data)
         else { return }
-        selection = decoded
+        // Older saved selections did not expand categories into their apps.
+        var restored = FamilyActivitySelection(includeEntireCategory: true)
+        restored.applicationTokens = decoded.applicationTokens
+        restored.categoryTokens = decoded.categoryTokens
+        restored.webDomainTokens = decoded.webDomainTokens
+        selection = restored
     }
 
     private func applyShield() {
