@@ -267,7 +267,9 @@ struct WeekCard: View {
     let week: WeekGroup
     /// Called instead of navigating when the week hasn't ended yet.
     var onBlocked: () -> Void = {}
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var userExpanded: Bool
+    @State private var hasLoadedRows = false
 
     init(week: WeekGroup, onBlocked: @escaping () -> Void = {}) {
         self.week = week
@@ -316,23 +318,21 @@ struct WeekCard: View {
                     .buttonStyle(.plain)
                 }
 
-                Spacer()
-
-                // Duration + chevron toggles expand/collapse.
-                Button {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        userExpanded.toggle()
-                    }
-                } label: {
+                // The remaining header area toggles the disclosure.
+                Button(action: toggleExpanded) {
                     HStack(spacing: 12) {
+                        Spacer(minLength: 0)
                         Text(TimeFormatter.shortDuration(week.totalDuration))
                             .font(.system(size: 15, weight: .heavy))
                             .foregroundColor(.black)
 
-                        Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                        Image(systemName: "chevron.down")
+                            .rotationEffect(.degrees(isExpanded ? -180 : 0))
                             .font(.system(size: 14, weight: .bold))
                             .foregroundColor(.black)
                     }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(isExpanded ? "Collapse \(week.title)" : "Expand \(week.title)")
@@ -341,22 +341,33 @@ struct WeekCard: View {
             }
             .padding(16)
 
-            if isExpanded {
-                ForEach(week.sessions) { session in
-                    rowDivider
+            VStack(spacing: 0) {
+                if isExpanded || hasLoadedRows {
+                    VStack(spacing: 0) {
+                        ForEach(week.sessions) { session in
+                            rowDivider
 
-                    NavigationLink {
-                        // No live capture frames here; SessionAnalytics pulls a
-                        // poster frame from the saved wrapped video instead of
-                        // showing an activity snapshot.
-                        SessionAnalytics(sessionId: session.id)
-                    } label: {
-                        SessionRow(session: session, showsCard: false)
+                            NavigationLink {
+                                // No live capture frames here; SessionAnalytics pulls a
+                                // poster frame from the saved wrapped video instead of
+                                // showing an activity snapshot.
+                                SessionAnalytics(sessionId: session.id)
+                            } label: {
+                                SessionRow(session: session, showsCard: false)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Opens session analytics and video")
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Opens session analytics and video")
+                    .fixedSize(horizontal: false, vertical: true)
+                    .transition(.identity)
                 }
             }
+            .frame(maxWidth: .infinity)
+            .frame(height: isExpanded ? nil : 0, alignment: .top)
+            .clipped()
+            .allowsHitTesting(isExpanded)
+            .accessibilityHidden(!isExpanded)
         }
         .background(
             RoundedRectangle(cornerRadius: 24)
@@ -366,6 +377,14 @@ struct WeekCard: View {
                         .stroke(Color.black, lineWidth: 2)
                 )
         )
+    }
+
+    private func toggleExpanded() {
+        // Retain opened rows so collapse clips them instead of removing them mid-motion.
+        hasLoadedRows = true
+        withAnimation(reduceMotion ? nil : .smooth(duration: isExpanded ? 0.20 : 0.32)) {
+            userExpanded.toggle()
+        }
     }
 
     /// Hairline separator between the header and each session row.
