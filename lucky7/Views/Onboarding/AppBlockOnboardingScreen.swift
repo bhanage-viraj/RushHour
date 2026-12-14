@@ -57,7 +57,7 @@ struct AppBlockOnboardingScreen: View {
             .padding(.bottom, 24)
         }
         #if os(iOS)
-        .familyActivityPicker(isPresented: $showPicker, selection: focusController.selectionBinding)
+        .familyActivityPicker(headerText: focusController.selectionGuidance, isPresented: $showPicker, selection: focusController.selectionBinding)
         #endif
         .alert(
             "Screen Time access needed",

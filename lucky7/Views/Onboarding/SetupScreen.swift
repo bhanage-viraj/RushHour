@@ -35,7 +35,7 @@ struct SetupScreen: View {
         }
         .background(Color(.systemBackground))
         #if os(iOS)
-        .familyActivityPicker(isPresented: $showPicker, selection: $focusController.selection)
+        .familyActivityPicker(headerText: focusController.selectionGuidance, isPresented: $showPicker, selection: focusController.selectionBinding)
         #endif
         .alert(
             "Screen Time access needed",

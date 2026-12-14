@@ -54,7 +54,7 @@ struct OnboardingScreenTemplate<Content: View>: View {
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
                         .frame(height: max(44, 56 * scale))
-                        .background(Color(white: 52 / 255), in: Capsule())
+                        .background(Color.black, in: Capsule())
                 }
                 .buttonStyle(.plain)
                 .disabled(isDisabled ?? false)
