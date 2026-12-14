@@ -68,15 +68,6 @@ struct RecordingControls: View {
                         .accessibilityLabel("Recording paused")
                 }
 
-                if isExpanded {
-                    Text("Tips:\nDon’t forget to take a break to drink")
-                        .font(.system(size: 14 * layout.scale))
-                        .multilineTextAlignment(.center)
-                        .foregroundStyle(.white.opacity(0.5))
-                        .frame(width: 264 * layout.scale)
-                        .position(layout.point(204, 649.2))
-                }
-
                 controls(scale: layout.scale)
                     .frame(width: 340 * layout.scale, height: 80 * layout.scale)
                     .position(layout.controlsCenter)
