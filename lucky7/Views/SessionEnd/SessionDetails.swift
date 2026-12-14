@@ -13,6 +13,7 @@ import UIKit
 struct SessionDetails: View {
     var sessionId: UUID
     var videoFrames: [UIImage] = []
+    var isEditing = false
     var onSave: (() -> Void)? = nil
     var onFlowComplete: (() -> Void)? = nil
 
@@ -25,6 +26,7 @@ struct SessionDetails: View {
     @State private var sessionDescription = ""
     @State private var pickerItems: [PhotosPickerItem] = []
     @State private var uploadedSnapshots: [UIImage] = []
+    @State private var snapshotsChanged = false
     @State private var showImageSourceDialog = false
     @State private var showCamera = false
     @State private var showLibrary = false
@@ -46,7 +48,7 @@ struct SessionDetails: View {
 
     // filtering only 3 frames for snapshots
     private var displayFrame: [UIImage] {
-        let sourceFrames = videoFrames.isEmpty ? sessionRecording.previewFrames : videoFrames
+        let sourceFrames = videoFrames.isEmpty && !isEditing ? sessionRecording.previewFrames : videoFrames
         guard !sourceFrames.isEmpty else { return [] }
 
         if sourceFrames.count <= 3 {
@@ -72,6 +74,7 @@ struct SessionDetails: View {
     private func addSnapshot(_ image: UIImage) {
         guard uploadedSnapshots.count < maxSnapshots else { return }
         uploadedSnapshots.append(downscaled(image))
+        snapshotsChanged = true
     }
 
     /// Shrinks large photos so storing/decoding several of them doesn't spike memory.
@@ -97,14 +100,18 @@ struct SessionDetails: View {
                     ToolbarItem(placement: .cancellationAction) {
                         Button {
                             focusedField = nil
-                            withAnimation(.easeInOut(duration: 0.2)) { showDiscardConfirm = true }
+                            if isEditing {
+                                dismiss()
+                            } else {
+                                withAnimation(.easeInOut(duration: 0.2)) { showDiscardConfirm = true }
+                            }
                         } label: {
                             Image(systemName: "chevron.left")
                         }
                         .disabled(isSaving)
                         .tint(.white)
                         .accessibilityLabel("Back")
-                        .accessibilityHint("Asks before discarding this session")
+                        .accessibilityHint(isEditing ? "Returns without saving changes" : "Asks before discarding this session")
                     }
                 }
         }
@@ -146,8 +153,10 @@ struct SessionDetails: View {
         }
         .onAppear {
             loadSessionDraft()
-            restoreRecoverableVideoState()
-            scheduleBackgroundWrapExport()
+            if !isEditing {
+                restoreRecoverableVideoState()
+                scheduleBackgroundWrapExport()
+            }
         }
         .onDisappear {
             backgroundWrapTask?.cancel()
@@ -266,6 +275,7 @@ struct SessionDetails: View {
                                 .overlay(alignment: .topTrailing) {
                                     Button {
                                         uploadedSnapshots.remove(at: index)
+                                        snapshotsChanged = true
                                     } label: {
                                         Image(systemName: "xmark.circle.fill")
                                             .font(.system(size: 20))
@@ -399,7 +409,7 @@ struct SessionDetails: View {
                         .tint(.white)
                 }
 
-                Text(isSaving ? "FINISHING WRAP..." : "SAVE")
+                Text(isSaving ? (isEditing ? "SAVING..." : "FINISHING WRAP...") : "SAVE")
                     .font(.custom("Special Gothic Expanded One", size: 14))
             }
                 .foregroundColor(.white)
@@ -411,7 +421,7 @@ struct SessionDetails: View {
                 .animation(.easeInOut(duration: 0.2), value: isSaveActionable)
         }
         .disabled(!canSave || isSaving)
-        .accessibilityLabel(isSaving ? "Finishing session wrap" : "Save session")
+        .accessibilityLabel(isSaving ? (isEditing ? "Saving changes" : "Finishing session wrap") : "Save session")
         .accessibilityHint(accessibilitySaveHint)
         .accessibilityInputLabels(["save", "save session", "export"])
         .accessibilityAddTraits(isSaving ? .updatesFrequently : [])
@@ -424,6 +434,7 @@ struct SessionDetails: View {
         if isSaving {
             return "Please wait while Rush Hour generates and saves your wrap"
         }
+        if isEditing { return canSave ? "Saves your changes and returns to session analytics" : "Add a title to save" }
         return canSave ? "Saves your session details and exports the session video" : "Add a title to save"
     }
 
@@ -456,6 +467,10 @@ struct SessionDetails: View {
 
     private func saveSession() {
         guard canSave, !isSaving else { return }
+        if isEditing {
+            saveExistingSession()
+            return
+        }
 
         backgroundWrapTask?.cancel()
         isSaving = true
@@ -498,6 +513,34 @@ struct SessionDetails: View {
                     onSave?()
                 }
             }
+        }
+    }
+
+    private func saveExistingSession() {
+        guard let session = sessions.first(where: { $0.id == sessionId }) else {
+            saveErrorMessage = "This session is no longer available."
+            showSaveError = true
+            return
+        }
+        isSaving = true
+        defer { isSaving = false }
+        let previousTitle = session.title
+        let previousSummary = session.summary
+        let previousSnapshots = session.snapshotImages
+        session.title = sessionTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        session.summary = sessionDescription
+        if snapshotsChanged {
+            session.snapshotImages = uploadedSnapshots.compactMap { $0.jpegData(compressionQuality: 0.8) }
+        }
+        do {
+            try context.save()
+            onSave?()
+        } catch {
+            session.title = previousTitle
+            session.summary = previousSummary
+            session.snapshotImages = previousSnapshots
+            saveErrorMessage = "Your original session details are safe. Please try again."
+            showSaveError = true
         }
     }
 
@@ -610,17 +653,20 @@ struct PatternBorderedCard<Content: View>: View {
     var edges: Set<VerticalEdge>
     var cornerRadius: CGFloat
     var stripHeight: CGFloat
+    var stripWidth: CGFloat?
     let content: Content
 
     init(
         edges: Set<VerticalEdge> = [.top, .bottom],
         cornerRadius: CGFloat = 28,
         stripHeight: CGFloat = 12,
+        stripWidth: CGFloat? = nil,
         @ViewBuilder content: () -> Content
     ) {
         self.edges = edges
         self.cornerRadius = cornerRadius
         self.stripHeight = stripHeight
+        self.stripWidth = stripWidth
         self.content = content()
     }
 
@@ -632,14 +678,16 @@ struct PatternBorderedCard<Content: View>: View {
                 if edges.contains(.top) {
                     Image("BlackWhitePattern")
                         .resizable()
-                        .frame(height: stripHeight)
+                        .frame(width: stripWidth, height: stripHeight)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             .overlay(alignment: .bottom) {
                 if edges.contains(.bottom) {
                     Image("BlackWhitePattern")
                         .resizable()
-                        .frame(height: stripHeight)
+                        .frame(width: stripWidth, height: stripHeight)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
