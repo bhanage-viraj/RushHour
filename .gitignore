@@ -46,6 +46,3 @@ fastlane/test_output
 
 # Private signing certificates
 *.p12
-
-# Wrapped song: third-party licence, and this repo is public. Ask the team for the file.
-lucky7/Views/Wrapped/Resources/wrapped_song.mp3
