@@ -51,7 +51,7 @@ struct Loading: View {
                         .allowsHitTesting(selectedTab == 0)
                         .zIndex(selectedTab == 0 ? 1 : 0)
 
-                    MonitorScreen()
+                    MonitorScreen(isActiveTab: selectedTab == 1)
                         .opacity(selectedTab == 1 ? 1 : 0)
                         .allowsHitTesting(selectedTab == 1)
                         .zIndex(selectedTab == 1 ? 1 : 0)
