@@ -7,9 +7,12 @@ import SwiftUI
 import SwiftData
 
 struct MonitorScreen: View {
+    /// Stays alive behind the Home tab, so the banner has to know when to stop moving.
+    var isActiveTab = true
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \Session.startTime, order: .reverse) private var sessions: [Session]
     @Query private var periodWraps: [PeriodWrap]
+    @Query private var distractions: [Distraction]
     @State private var showSearch = false
     @State private var showSettings = false
     @State private var weeklyNotReady = false
@@ -155,6 +158,10 @@ struct MonitorScreen: View {
     private var feed: some View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 16) {
+                if let year = YearWrapped(sessions: sessions, distractions: distractions) {
+                    WrappedBanner(year: year, isVisible: isActiveTab)
+                }
+
                 ForEach(monthGroups) { month in
                     MonthHeader(title: month.title)
 
