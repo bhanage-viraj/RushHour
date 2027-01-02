@@ -4,6 +4,7 @@
 //
 
 import SwiftUI
+import SwiftData
 import Combine
 
 struct Loading: View {
@@ -14,6 +15,19 @@ struct Loading: View {
     @StateObject private var tabBarVisibility = TabBarVisibility()
     @State private var pendingRecoverySession: PendingRecoverySession?
     @AppStorage(WrappedNotification.tappedKey) private var wrappedNotificationTapped = false
+    @AppStorage(WrappedStoryScreen.seenKey) private var wrappedSeen = false
+    @AppStorage(WrappedPopup.shownKey) private var wrappedPopupShown = false
+    @Query private var sessions: [Session]
+
+    /// There's a Wrapped they haven't watched yet. Same rule as the banner.
+    private var wrappedIsNew: Bool {
+        !wrappedSeen && YearWrapped(sessions: sessions, distractions: []) != nil
+    }
+
+    /// Never over a running session, or one that still has to be saved.
+    private var showsWrappedPopup: Bool {
+        wrappedIsNew && !wrappedPopupShown && !tabBarVisibility.isHidden && SessionEndRecovery.pendingSessionID == nil
+    }
 
     private struct PendingRecoverySession: Identifiable {
         let id: UUID
@@ -58,10 +72,21 @@ struct Loading: View {
                         .zIndex(selectedTab == 1 ? 1 : 0)
 
                     if !tabBarVisibility.isHidden {
-                        FloatingTabBar(selection: $selectedTab)
+                        FloatingTabBar(selection: $selectedTab, sessionsBadge: wrappedIsNew)
                             .padding(.bottom, 0)
                             .zIndex(2)
                             .transition(.opacity)
+                    }
+
+                    if showsWrappedPopup {
+                        WrappedPopup(
+                            onOpen: {
+                                wrappedPopupShown = true
+                                wrappedNotificationTapped = true
+                            },
+                            onDismiss: { wrappedPopupShown = true }
+                        )
+                        .zIndex(3)
                     }
                 }
                 .environment(\.tabBarVisibility, tabBarVisibility)
@@ -74,6 +99,7 @@ struct Loading: View {
                 }
                 .onChange(of: wrappedNotificationTapped, initial: true) { _, tapped in
                     guard tapped else { return }
+                    wrappedPopupShown = true
                     // Home only hides the tab bar during a session, and that goes first. The banner stays for later.
                     let isBusy = selectedTab == 0 && tabBarVisibility.isHidden || SessionEndRecovery.pendingSessionID != nil
                     if isBusy { wrappedNotificationTapped = false } else { selectedTab = 1 }
@@ -167,6 +193,8 @@ struct Loading: View {
 /// swap them as needed.
 struct FloatingTabBar: View {
     @Binding var selection: Int
+    /// A "1" on Sessions while there's a Wrapped to watch.
+    var sessionsBadge = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -187,12 +215,24 @@ struct FloatingTabBar: View {
     private func tabButton(index: Int, systemImage: String) -> some View {
         let titles = ["Home", "Sessions"]
         let isSelected = selection == index
+        let hasBadge = index == 1 && sessionsBadge
         return Button {
             withAnimation(.easeInOut(duration: 0.2)) { selection = index }
         } label: {
             Image(systemName: systemImage)
                 .font(.system(size: 20, weight: .semibold))
                 .foregroundColor(selection == index ? .white : .black)
+                .overlay(alignment: .topTrailing) {
+                    if hasBadge {
+                        Text("1")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(.black)
+                            .frame(width: 18, height: 18)
+                            .background(.white, in: Circle())
+                            .overlay(Circle().strokeBorder(.black, lineWidth: 1))
+                            .offset(x: 8, y: -8)
+                    }
+                }
                 .frame(width: 64, height: 48)
                 .background(
                     Capsule().fill(selection == index ? Color(red: 9 / 255, green: 9 / 255, blue: 9 / 255) : Color.clear)
@@ -200,6 +240,7 @@ struct FloatingTabBar: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(titles[index])
+        .accessibilityValue(hasBadge ? "Your Wrapped is ready" : "")
         .accessibilityHint(isSelected ? "Selected tab" : "Switch to \(titles[index]) tab")
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityInputLabels([titles[index].lowercased(), index == 0 ? "home" : "sessions", "tab"])

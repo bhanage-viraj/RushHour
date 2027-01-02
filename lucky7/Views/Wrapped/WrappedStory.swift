@@ -127,9 +127,11 @@ final class WrappedStory: ObservableObject {
             observeInterruptions()
             isLoaded = true
             enter(.logo, flowing: false)
-            media = await WrappedMedia.load(year, renderer: renderer)
-            if media!.clips.isEmpty { scenes.removeAll { $0 == .year } }   // no videos, no timelapse
-            longestLine = await WrappedLongestLine.make(from: media!.longest)
+            let media = await WrappedMedia.load(year, renderer: renderer)
+            guard !Task.isCancelled else { return }
+            self.media = media
+            if media.clips.isEmpty { scenes.removeAll { $0 == .year } }   // no videos, no timelapse
+            longestLine = await WrappedLongestLine.make(from: media.longest)
         } catch {
             print("WrappedStory: \(error)")
             problem = "Your Wrapped couldn't open. Close it and try again."
@@ -137,6 +139,7 @@ final class WrappedStory: ObservableObject {
     }
 
     func close() {
+        isLoaded = false   // no more ticks, the next scene would look for the video that's gone
         ScreenWakeLock.release()
         yearTask?.cancel()
         player.pause()
