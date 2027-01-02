@@ -113,6 +113,7 @@ final class WrappedStory: ObservableObject {
         WrappedYearVideo.cleanUp()   // in case the app was killed last time
         do {
             let renderer = try await Task.detached { try RideRenderer() }.value
+            guard !Task.isCancelled else { return }   // closed while loading, don't start the song
             let item = AVPlayerItem(url: try RideRenderer.file("wrapped_ride", "mp4"))
             item.add(output)
             player.replaceCurrentItem(with: item)
