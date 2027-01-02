@@ -519,6 +519,7 @@ struct SessionRow: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 16)
         .background(cardBackground)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(titleText), \(monthText) \(dayText)")
         .accessibilityValue(TimeFormatter.longDuration(session.focusDuration()))
@@ -595,8 +596,11 @@ struct RewindRow: View {
                 }
             }
             .accessibilityHidden(true)
+            // The pattern is much taller than the row. Clipping only hides that, it still takes taps meant for the cards around it.
+            .allowsHitTesting(false)
         }
         .clipShape(RoundedRectangle(cornerRadius: 16))
+        .contentShape(Rectangle())
         .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(.black, lineWidth: 1))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(title), \(duration)")
