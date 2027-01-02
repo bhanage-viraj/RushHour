@@ -263,8 +263,8 @@ struct WrappedPersonaCard: View {
                 .foregroundStyle(.white)
                 .position(x: 201, y: 376)
             plate
-            sticker(year.persona.rawValue, baseline: 350, size: 40, maxWidth: 340, edge: 11)
-            sticker(year.hours, baseline: plateTop - 3, size: 56, maxWidth: 310, edge: 13)
+            WrappedSticker(text: year.persona.rawValue, baseline: 350, size: 40, maxWidth: 340, edge: 11)
+            WrappedSticker(text: year.hours, baseline: plateTop - 3, size: 56, maxWidth: 310, edge: 13)
             let spots = Self.spots(clips.count)
             ForEach(clips.indices, id: \.self) { i in
                 video(clips[i])
@@ -315,8 +315,17 @@ struct WrappedPersonaCard: View {
             .overlay { RoundedRectangle(cornerRadius: 17).stroke(.white, lineWidth: 5) }
             .position(x: 201, y: plateTop + 25)
     }
+}
 
-    private func sticker(_ text: String, baseline: CGFloat, size: CGFloat, maxWidth: CGFloat, edge: CGFloat) -> some View {
+/// Its own view, so the letters aren't drawn again on every frame of the card.
+private struct WrappedSticker: View {
+    let text: String
+    let baseline: CGFloat
+    let size: CGFloat
+    let maxWidth: CGFloat
+    let edge: CGFloat
+
+    var body: some View {
         Image(uiImage: RideText.sticker(text, size: size, maxWidth: maxWidth, edge: edge))
             .position(x: 201, y: baseline - RideText.brand(size).capHeight / 2)
     }
