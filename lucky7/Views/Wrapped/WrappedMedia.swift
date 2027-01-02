@@ -30,6 +30,7 @@ nonisolated struct WrappedClip: @unchecked Sendable {
         let times = (0..<count).map { CMTime(seconds: length * (Double($0) + 0.5) / Double(count), preferredTimescale: 600) }
         var pictures: [CGImage] = []
         for await result in generator.images(for: times) { pictures.append(try result.image) }
+        try Task.checkCancellation()   // closing Wrapped ends the loop early, with only some of the pictures
 
         // a session of a second or less can end before the camera shows anything
         guard !pictures.allSatisfy(isBlack) else { throw Failure.black }
