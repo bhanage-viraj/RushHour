@@ -22,6 +22,9 @@ struct MonitorScreen: View {
     /// boundary so a September session can never be counted in October.
     private var monthGroups: [MonthGroup] {
         let calendar = Calendar.current
+        // Only for the "Week 1" label. In much of Europe a month can start with week 0.
+        var weekNumbers = calendar
+        weekNumbers.minimumDaysInFirstWeek = 1
         let now = Date()
         let currentMonthStart = calendar.date(from: calendar.dateComponents([.year, .month], from: now))
         let currentWeekStart = calendar.dateInterval(of: .weekOfYear, for: now)?.start
@@ -43,7 +46,7 @@ struct MonitorScreen: View {
             let weeks: [WeekGroup] = byWeekStart.map { weekStart, weekSessions in
                 let sorted = weekSessions.sorted { $0.startTime > $1.startTime }
                 let representativeDate = sorted.first?.startTime ?? weekStart
-                let weekNumber = calendar.component(.weekOfMonth, from: representativeDate)
+                let weekNumber = weekNumbers.component(.weekOfMonth, from: representativeDate)
 
                 return WeekGroup(
                     // Use the first date belonging to this month as the identity. This
