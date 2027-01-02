@@ -5,6 +5,10 @@ import MetalKit
 import SwiftUI
 
 struct WrappedBanner: View {
+    /// Red, orange, green. The pop-up has the same one.
+    static let border = LinearGradient(colors: [Color(red: 0.85, green: 0.016, blue: 0.016), Color(red: 0.91, green: 0.576, blue: 0.047), Color(red: 0.094, green: 0.659, blue: 0.165)],
+                                       startPoint: .leading, endPoint: .trailing)
+
     let year: YearWrapped
     let isVisible: Bool
     @AppStorage(WrappedStoryScreen.seenKey) private var seen = false
@@ -28,8 +32,7 @@ struct WrappedBanner: View {
             .clipShape(RoundedRectangle(cornerRadius: 20))
             .overlay {
                 RoundedRectangle(cornerRadius: 20)
-                    .strokeBorder(LinearGradient(colors: [Color(red: 0.85, green: 0.016, blue: 0.016), Color(red: 0.91, green: 0.576, blue: 0.047), Color(red: 0.094, green: 0.659, blue: 0.165)],
-                                                 startPoint: .leading, endPoint: .trailing), lineWidth: 2)
+                    .strokeBorder(Self.border, lineWidth: 2)
             }
         }
         .buttonStyle(.plain)

@@ -6,7 +6,7 @@ import UserNotifications
 
 enum WrappedNotification {
     static let id = "rushhour.wrapped2026"
-    /// Set when the notification is tapped, until Wrapped opens. Saved, because the tap can be what starts the app.
+    /// Set when the notification or the pop-up's button is tapped, until Wrapped opens. Saved, because the tap can be what starts the app.
     static let tappedKey = "wrapped2026NotificationTapped"
     private static let scheduledKey = "wrapped2026NotificationScheduled"
 
