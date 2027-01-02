@@ -16,8 +16,8 @@ struct YearWrapped {
     /// This year's sessions, oldest first.
     let sessions: [Session]
     let focusSeconds: TimeInterval
-    /// nil below 5 sessions, too few to call any day "your day".
-    let favouriteDay: String?
+    /// Shown to everyone, also below the handoff's 5 sessions. Without it the train has no title.
+    let favouriteDay: String
     let longestSession: Session
     /// Breaks taken in sessions that were still finished.
     let comebacks: Int
@@ -56,7 +56,7 @@ struct YearWrapped {
 
         self.sessions = sessions
         focusSeconds = total
-        favouriteDay = sessions.count < 5 ? nil : calendar.weekdaySymbols[topDay]
+        favouriteDay = calendar.weekdaySymbols[topDay]
         longestSession = longest
         self.comebacks = comebacks
 

@@ -387,7 +387,7 @@ final class WrappedStory: ObservableObject {
         case .sessions:
             [Line(lines: year.sessions.count == 1 ? ["And you", "showed up"] : ["And you kept", "showing up"], top: 290, size: 30, delay: 0.3)]
         case .train:
-            year.favouriteDay.map { [Line(lines: ["\($0) was your day"], top: 187, size: 25, delay: 1.5)] } ?? []
+            [Line(lines: ["\(year.favouriteDay) was your day"], top: 187, size: 25, delay: 1.5)]
         case .longest:
             [Line(lines: ["Your longest road:", TimeFormatter.shortDuration(year.longestSession.actualDuration)], top: 213, size: 26, delay: 0.95),
              Line(lines: longestStory, top: 608, size: 18, delay: 1.4, brand: false)]
@@ -533,9 +533,8 @@ final class WrappedStory: ObservableObject {
     func stillCards() async throws -> [StillCard] {
         guard let renderer, let content = media?.content else { return [] }
         // seconds into the scene and where the picture starts on the canvas, same as the prototype
-        var cards: [(scene: WrappedScene, label: String, seconds: Double, top: Double)] = [(.hours, "Your hours", 3.1, 130), (.sessions, "Your sessions", 3.1, 130)]
-        if year.favouriteDay != nil { cards.append((.train, "Your day", 2.6, 76)) }
-        cards.append((.longest, "Your longest road", 4, 92))
+        var cards: [(scene: WrappedScene, label: String, seconds: Double, top: Double)] = [(.hours, "Your hours", 3.1, 130), (.sessions, "Your sessions", 3.1, 130),
+                                                                                            (.train, "Your day", 2.6, 76), (.longest, "Your longest road", 4, 92)]
         if year.comebacks > 0 { cards.append((.green, "Your comebacks", 4.2, 112)) }
         cards.append((.newYear, "2027", 5.4, 96))
 
