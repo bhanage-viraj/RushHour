@@ -172,6 +172,7 @@ final class SessionRecordingViewModel: ObservableObject {
 
         finalVideoURL = nil
         rawClipURL = nil
+        retainedRawURL = nil   // can still be the clip of a session we just recovered
         previewFrames = []
         lastError = nil
         savedToPhotos = false

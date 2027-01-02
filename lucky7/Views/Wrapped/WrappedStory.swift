@@ -113,6 +113,7 @@ final class WrappedStory: ObservableObject {
         WrappedYearVideo.cleanUp()   // in case the app was killed last time
         do {
             let renderer = try await Task.detached { try RideRenderer() }.value
+            guard !Task.isCancelled else { return }   // closed while loading, don't start the song
             let item = AVPlayerItem(url: try RideRenderer.file("wrapped_ride", "mp4"))
             item.add(output)
             player.replaceCurrentItem(with: item)
@@ -389,7 +390,7 @@ final class WrappedStory: ObservableObject {
         case .train:
             [Line(lines: ["\(year.favouriteDay) was your day"], top: 187, size: 25, delay: 1.5)]
         case .longest:
-            [Line(lines: ["Your longest road:", TimeFormatter.shortDuration(year.longestSession.actualDuration)], top: 213, size: 26, delay: 0.95),
+            [Line(lines: ["Your longest road:", TimeFormatter.shortDuration(year.longestSession.focusDuration())], top: 213, size: 26, delay: 0.95),
              Line(lines: longestStory, top: 608, size: 18, delay: 1.4, brand: false)]
         case .red:
             [Line(lines: [year.comebacks == 1 ? "You took a break" : "You took breaks"], top: 516, size: 36, delay: 0.9)]
@@ -414,7 +415,7 @@ final class WrappedStory: ObservableObject {
         }
         if let longestLine { return wrap(longestLine, 3) }
         let date = s.startTime.formatted(Date.FormatStyle(locale: Locale(identifier: "en_GB")).day().month(.wide))
-        return wrap(s.title, 2) + ["\(date), \(TimeFormatter.shortDuration(s.actualDuration)) of showing up"]
+        return wrap(s.title, 2) + ["\(date), \(TimeFormatter.shortDuration(s.focusDuration())) of showing up"]
     }
 
     /// `maxWidth` is smaller on a narrow iPad window, where the sides of the ride are cut off.

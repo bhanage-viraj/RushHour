@@ -38,20 +38,22 @@ struct YearWrapped {
         let sessions = allSessions
             .filter { calendar.component(.year, from: $0.startTime) == Self.year }
             .sorted { $0.startTime < $1.startTime }
-        guard let longest = sessions.max(by: { $0.actualDuration < $1.actualDuration }) else { return nil }
+        guard let longest = sessions.max(by: { $0.focusDuration() < $1.focusDuration() }) else { return nil }
 
-        let total = sessions.reduce(0) { $0 + $1.actualDuration }
+        let total = sessions.reduce(0) { $0 + $1.focusDuration() }
 
         // One second of slack, a finished session can land a hair under its planned time.
-        let finishedIds = Set(sessions.filter { $0.actualDuration >= $0.duration - 1 }.map(\.id))
+        let finishedIds = Set(sessions.filter { $0.focusDuration() >= $0.duration - 1 }.map(\.id))
         let comebacks = distractions.filter { $0.reasonSubmitted && finishedIds.contains($0.sessionId) }.count
 
         var secondsPerWeekday = Array(repeating: 0.0, count: 7)   // Sunday first, like weekdaySymbols
         for session in sessions {
-            secondsPerWeekday[calendar.component(.weekday, from: session.startTime) - 1] += session.actualDuration
+            secondsPerWeekday[calendar.component(.weekday, from: session.startTime) - 1] += session.focusDuration()
         }
         let topDay = secondsPerWeekday.firstIndex(of: secondsPerWeekday.max()!)!
 
+        // By the clock, breaks included. We only know when a session started and ended.
+        let clockSeconds = sessions.reduce(0) { $0 + $1.actualDuration }
         let nightSeconds = sessions.reduce(0) { $0 + Self.nightSeconds(in: $1, calendar: calendar) }
 
         self.sessions = sessions
@@ -63,7 +65,7 @@ struct YearWrapped {
         // Order matters, the first match wins.
         if comebacks >= 3 && comebacks * 2 >= sessions.count {
             persona = .uTurn
-        } else if nightSeconds > total / 2 {
+        } else if nightSeconds > clockSeconds / 2 {
             persona = .nightRider
         } else if total / Double(sessions.count) >= 90 * 60 {
             persona = .longHauler

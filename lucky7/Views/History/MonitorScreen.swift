@@ -22,6 +22,9 @@ struct MonitorScreen: View {
     /// boundary so a September session can never be counted in October.
     private var monthGroups: [MonthGroup] {
         let calendar = Calendar.current
+        // Only for the "Week 1" label. In much of Europe a month can start with week 0.
+        var weekNumbers = calendar
+        weekNumbers.minimumDaysInFirstWeek = 1
         let now = Date()
         let currentMonthStart = calendar.date(from: calendar.dateComponents([.year, .month], from: now))
         let currentWeekStart = calendar.dateInterval(of: .weekOfYear, for: now)?.start
@@ -43,7 +46,7 @@ struct MonitorScreen: View {
             let weeks: [WeekGroup] = byWeekStart.map { weekStart, weekSessions in
                 let sorted = weekSessions.sorted { $0.startTime > $1.startTime }
                 let representativeDate = sorted.first?.startTime ?? weekStart
-                let weekNumber = calendar.component(.weekOfMonth, from: representativeDate)
+                let weekNumber = weekNumbers.component(.weekOfMonth, from: representativeDate)
 
                 return WeekGroup(
                     // Use the first date belonging to this month as the identity. This
@@ -52,7 +55,7 @@ struct MonitorScreen: View {
                     monthStart: monthStart,
                     number: weekNumber,
                     sessions: sorted,
-                    totalDuration: sorted.reduce(0) { $0 + $1.actualDuration },
+                    totalDuration: sorted.reduce(0) { $0 + $1.focusDuration() },
                     isCurrent: monthStart == currentMonthStart && weekStart == currentWeekStart
                 )
             }
@@ -61,7 +64,7 @@ struct MonitorScreen: View {
             return MonthGroup(
                 id: monthStart,
                 weeks: weeks,
-                totalDuration: monthSessions.reduce(0) { $0 + $1.actualDuration },
+                totalDuration: monthSessions.reduce(0) { $0 + $1.focusDuration() },
                 isCurrentMonth: monthStart == currentMonthStart
             )
         }
@@ -502,7 +505,7 @@ struct SessionRow: View {
                     .font(.system(size: 16, weight: .black))
                     .foregroundColor(.black)
                     .lineLimit(2)
-                Text(TimeFormatter.longDuration(session.actualDuration))
+                Text(TimeFormatter.longDuration(session.focusDuration()))
                     .font(.system(size: 12, weight: .medium))
                     .foregroundColor(Color.black.opacity(0.7))
             }
@@ -518,7 +521,7 @@ struct SessionRow: View {
         .background(cardBackground)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(titleText), \(monthText) \(dayText)")
-        .accessibilityValue(TimeFormatter.longDuration(session.actualDuration))
+        .accessibilityValue(TimeFormatter.longDuration(session.focusDuration()))
         .accessibilityAddTraits(.isButton)
     }
 
