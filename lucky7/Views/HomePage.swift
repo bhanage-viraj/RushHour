@@ -1,8 +1,10 @@
 import SwiftUI
+import SwiftData
 import AVFoundation
+import UIKit
 
 // MARK: - Home Page
-//
+//H
 // New home screen: a live camera "card" with the traffic-light duration picker.
 // The record button is gray until a duration is set, then turns red — tapping it
 // does NOT push a new screen. Instead the *same* camera frame enlarges to fill the
@@ -16,6 +18,7 @@ struct HomePage: View {
     /// while Home is actually visible.
     var isActiveTab: Bool = true
 
+    @EnvironmentObject private var focusController: FocusViewModel
     @EnvironmentObject private var sessionTimer: SessionTimerViewModel
     @EnvironmentObject private var sessionRecording: SessionRecordingViewModel
     @Environment(\.scenePhase) private var scenePhase
@@ -29,6 +32,7 @@ struct HomePage: View {
     @AppStorage("homeTipStartSeen") private var tipStartSeen = false
 
     @State private var showSettings = false
+    @State private var showSelectionLimit = false
 
     /// false = home card; true = full-screen session. Drives the enlarge transition.
     @State private var sessionActive = false
@@ -36,11 +40,6 @@ struct HomePage: View {
     /// true once the session is pushed into full-focus mode — morphs the one shared camera
     /// from the session card down into the focus circle. Shared with the embedded RecordingPage.
     @State private var isFocusExpanded = false
-    // Safe-area insets, read once, so the camera card lines up under the header / above
-    // the tab bar while the camera itself ignores the safe area (to animate to full screen).
-    @State private var safeTop: CGFloat = 47
-    @State private var safeBottom: CGFloat = 34
-
     private let transition = Animation.spring(response: 0.5, dampingFraction: 0.86)
     private let focusTransition = Animation.spring(response: 0.42, dampingFraction: 0.92, blendDuration: 0.08)
 
@@ -61,7 +60,7 @@ struct HomePage: View {
 
             // 1b. Session background (matches FullFocusScreen) — fades in around the frame.
             if sessionActive {
-                RecordingBackground()
+                RecordingBackground(isExpanded: isFocusExpanded, isPaused: !sessionTimer.isRunning)
                     .transition(.opacity)
             }
 
@@ -69,37 +68,47 @@ struct HomePage: View {
             //    never fights another layer for the feed. Its frame animates across three
             //    states: home card → full session card → focus circle.
             GeometryReader { geo in
-                let circleSize: CGFloat = 164
                 let isCircle = sessionActive && isFocusExpanded
                 let homeScale = HomeDesign.scale(in: geo.size)
                 let homeOrigin = HomeDesign.origin(in: geo.size, scale: homeScale)
+                let recordingLayout = RecordingLayout(size: geo.size, isExpanded: isFocusExpanded,
+                                                      isPaused: !sessionTimer.isRunning)
+                let recordingCamera = recordingLayout.camera
 
-                // Card insets (home vs in-session), measured from the screen edges. Active
-                // frame: top sits 6pt below the countdown housing; bottom 6pt below pause.
-                let activeTopInset = safeTop + 60
-                let activeBottomInset = safeBottom + 28
-                let activeHInset: CGFloat = 12
-
-                let activeCardW = max(geo.size.width - activeHInset * 2, 0)
-                let activeCardH = max(geo.size.height - activeTopInset - activeBottomInset, 0)
                 let homeCardW = HomeDesign.camera.width * homeScale
                 let homeCardH = HomeDesign.camera.height * homeScale
 
-                let cardW = sessionActive ? activeCardW : homeCardW
-                let cardH = sessionActive ? activeCardH : homeCardH
                 let homeCenter = HomeDesign.center(of: HomeDesign.camera, origin: homeOrigin, scale: homeScale)
-
-                let camW = isCircle ? circleSize : cardW
-                let camH = isCircle ? circleSize : cardH
-                let centerX = isCircle || sessionActive ? geo.size.width / 2 : homeCenter.x
-                let centerY = isCircle ? safeTop + 168 : (sessionActive ? activeTopInset + activeCardH / 2 : homeCenter.y)
-                let corner: CGFloat = isCircle ? circleSize / 2 : 30
+                let camW = sessionActive ? recordingCamera.width : homeCardW
+                let camH = sessionActive ? recordingCamera.height : homeCardH
+                let centerX = sessionActive ? recordingCamera.midX : homeCenter.x
+                let centerY = sessionActive ? recordingCamera.midY : homeCenter.y
+                let corner = isCircle ? camW / 2 : 30 * (sessionActive ? recordingLayout.scale : homeScale)
 
                 ZStack(alignment: .top) {
                     Color.black
 
                     CameraPreview(session: sessionRecording.captureSession)
                         .frame(width: camW, height: camH)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Camera preview")
+                        .accessibilityHint("Live timelapse camera feed")
+                        .accessibilityValue(
+                            AccessibilitySupport.cameraPreviewValue(
+                                isRecording: sessionRecording.isRecording,
+                                isPaused: sessionActive && !sessionTimer.isRunning,
+                                frameCount: sessionRecording.capturedFrameCount,
+                                remainingHours: sessionTimer.hours,
+                                remainingMinutes: sessionTimer.minutes,
+                                remainingSeconds: sessionTimer.seconds
+                            )
+                        )
+                        .accessibilityAddTraits(.updatesFrequently)
+
+                    if sessionActive && !isCircle {
+                        RecordingCameraShading(isPaused: !sessionTimer.isRunning)
+                            .frame(width: camW, height: camH)
+                    }
 
                     if isReadyToRecord && !sessionActive && !isCircle {
                         GeometryReader { _ in
@@ -112,6 +121,8 @@ struct HomePage: View {
                                     width: HomeDesign.readyGlowSize.width * homeScale,
                                     height: HomeDesign.readyGlowSize.height * homeScale
                                 )
+                                // Asset catalogs omit the SVG's Gaussian blur filter.
+                                .blur(radius: 50 * homeScale)
                                 .position(
                                     x: HomeDesign.readyGlowCenter.x * homeScale,
                                     y: HomeDesign.readyGlowCenter.y * homeScale
@@ -125,10 +136,11 @@ struct HomePage: View {
                 }
                 .frame(width: camW, height: camH)
                     .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+                    .shadow(color: isCircle ? .black : .clear, radius: 0, y: 4 * recordingLayout.scale)
                     .overlay {
                         if !isCircle {
                             RoundedRectangle(cornerRadius: corner, style: .continuous)
-                                .strokeBorder(Color.black, lineWidth: sessionActive ? 3 : 2)
+                                .strokeBorder(Color.black, lineWidth: sessionActive ? 2 * recordingLayout.scale : 2)
                         }
                     }
                     .position(x: centerX, y: centerY)
@@ -145,11 +157,14 @@ struct HomePage: View {
                     seconds: $seconds,
                     isReadyToRecord: isReadyToRecord,
                     cameraReady: sessionRecording.cameraReady,
+                    showUltraWideControl: sessionRecording.isBackCamera && sessionRecording.supportsUltraWide,
+                    isUltraWideActive: sessionRecording.isUltraWideActive,
                     showSetupTip: showSetupTip,
                     showStartTip: showStartTip,
                     onInteraction: { sessionRecording.noteHomePreviewInteraction() },
                     onSettings: { showSettings = true },
                     onFlip: { sessionRecording.switchCamera() },
+                    onZoomToggle: { sessionRecording.toggleBackCameraZoom() },
                     onRecord: startSession
                 )
                 .transition(.opacity)
@@ -170,7 +185,6 @@ struct HomePage: View {
                 .transition(.opacity)
             }
         }
-        .background(safeAreaReader)
         .onAppear {
             if isActiveTab { sessionRecording.noteHomePreviewInteraction() }
         }
@@ -198,24 +212,23 @@ struct HomePage: View {
         .onChange(of: isReadyToRecord) { _, ready in
             if ready { tipDurationSeen = true }   // first duration set → drop the setup tip for good
         }
+        .alert("Update blocked apps", isPresented: $showSelectionLimit) {
+            Button("Choose apps") { showSettings = true }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("Your saved selection exceeds 50 apps. Choose up to 50 apps individually before starting a session.")
+        }
         .fullScreenCover(isPresented: $showSettings) {
             SettingsScreen()
         }
     }
 
-    private var safeAreaReader: some View {
-        GeometryReader { proxy in
-            Color.clear
-                .onAppear {
-                    safeTop = proxy.safeAreaInsets.top
-                    safeBottom = proxy.safeAreaInsets.bottom
-                }
-        }
-        .ignoresSafeArea()
-    }
-
     private func startSession() {
         guard isReadyToRecord, sessionRecording.cameraReady else { return }
+        guard !focusController.requiresAppReselection else {
+            showSelectionLimit = true
+            return
+        }
         sessionRecording.noteHomePreviewInteraction()
         tipStartSeen = true   // first session start → drop the "start" tip for good
         sessionTimer.configure(hours: hours, minutes: minutes, seconds: seconds)
@@ -238,11 +251,12 @@ private enum HomeDesign {
     static let setupTip = CGRect(x: 129, y: 281, width: 144, height: 29)
     static let startTip = CGRect(x: 99.5, y: 620, width: 203, height: 29)
     static let recordCenter = CGPoint(x: 201, y: 703)
+    /// Mirrors `flip` on the left of the record button (0.5× / 1× lens).
+    static let zoom = CGRect(x: 36, y: 683, width: 40, height: 40)
     static let flip = CGRect(x: 326, y: 683, width: 40, height: 40)
     static let readyGlowSize = CGSize(width: 759.182, height: 479.275)
-    // This is the glow's center in the camera card's coordinate space. It must
-    // not include the camera card's page-level x origin.
-    static let readyGlowCenter = CGPoint(x: 203.932, y: 98)
+    // Convert the timer's center to the camera card's local coordinates.
+    static let readyGlowCenter = CGPoint(x: timer.midX - camera.minX, y: timer.midY - camera.minY)
 
     static func scale(in size: CGSize) -> CGFloat {
         min(size.width / Self.size.width, size.height / Self.size.height)
@@ -311,23 +325,46 @@ struct BackgroundPatternView: View {
 // MARK: - Session background (matches FullFocusScreen)
 
 struct RecordingBackground: View {
+    var isExpanded = false
+    var isPaused = false
+
     var body: some View {
-        ZStack {
-            Color("CanvasDarkGrey")
-                .ignoresSafeArea()
+        GeometryReader { geometry in
+            let layout = RecordingLayout(size: geometry.size, isExpanded: isExpanded, isPaused: isPaused)
+            ZStack {
+                Color("CanvasDarkGrey")
+                if isExpanded {
+                    Image(isPaused ? "RecordingFocusPausedPattern" : "RecordingFocusPattern")
+                        .resizable()
+                        .frame(width: 747 * layout.scale, height: 747 * layout.scale)
+                        .position(layout.point(201, 443.5))
 
-            Image("PatternBackground")
-                .resizable()
-                .scaledToFill()
-                .ignoresSafeArea()
-                .offset(x: -20, y: 2)
+                    if isPaused {
+                        Image("RecordingFocusPausedHalo")
+                            .resizable()
+                            .frame(width: 591.413 * layout.scale, height: 591.413 * layout.scale)
+                            .position(layout.point(197.13, 437.73))
+                        Image("RecordingFocusPausedGlow")
+                            .resizable()
+                            .frame(width: 633.618 * layout.scale, height: 408.619 * layout.scale)
+                            .position(layout.point(202.82, 461))
+                    }
 
-            VStack {
-                Spacer()
-                Image("bottomBlur")
+                    Color.black.opacity(0.8)
+                        .frame(width: 628 * layout.scale, height: 360.406 * layout.scale)
+                        .blur(radius: 100 * layout.scale)
+                        .position(layout.point(isPaused ? 150 : 201, isPaused ? 736.203 : 709.793))
+                } else {
+                    Image("RecordingPattern")
+                        .resizable()
+                        .frame(width: 963.912 * layout.scale, height: 963.912 * layout.scale)
+                        .position(layout.point(203, 439.976))
+                }
             }
-            .ignoresSafeArea()
+            .frame(width: geometry.size.width, height: geometry.size.height)
+            .clipped()
         }
+        .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityDecorative()
     }
@@ -369,11 +406,14 @@ private struct HomeControls: View {
     @Binding var seconds: Int
     let isReadyToRecord: Bool
     let cameraReady: Bool
+    let showUltraWideControl: Bool
+    let isUltraWideActive: Bool
     let showSetupTip: Bool
     let showStartTip: Bool
     let onInteraction: () -> Void
     let onSettings: () -> Void
     let onFlip: () -> Void
+    let onZoomToggle: () -> Void
     let onRecord: () -> Void
 
     var body: some View {
@@ -431,6 +471,15 @@ private struct HomeControls: View {
                     .position(HomeDesign.center(of: HomeDesign.startTip, origin: origin, scale: scale))
                 }
 
+                if showUltraWideControl {
+                    ZoomLensButton(isUltraWide: isUltraWideActive, scale: scale) {
+                        onInteraction()
+                        onZoomToggle()
+                    }
+                    .disabled(!cameraReady)
+                    .position(HomeDesign.center(of: HomeDesign.zoom, origin: origin, scale: scale))
+                }
+
                 RecordButton(isReady: isReadyToRecord, scale: scale) {
                     onInteraction()
                     onRecord()
@@ -458,7 +507,11 @@ private struct RecordButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
+        let label: String = isReady ? "Start focus session" : "Start focus session, unavailable"
+        let hint: String = isReady ? "Begins timelapse recording and focus timer" : "Set a focus duration first"
+        let inputLabels: [String] = ["record", "start", "start session", "start recording", "start timelapse"]
+
+        return Button(action: action) {
             ZStack {
                 Circle()
                     .fill(Color.white.opacity(0.75))
@@ -474,9 +527,9 @@ private struct RecordButton: View {
             .animation(.easeInOut(duration: 0.2), value: isReady)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(isReady ? "Start focus session" : "Start focus session, unavailable")
-        .accessibilityHint(isReady ? "Begins timelapse recording and focus timer" : "Set a focus duration first")
-        .accessibilityInputLabels(["record", "start", "start session", "start recording", "start timelapse"])
+        .accessibilityLabel(label)
+        .accessibilityHint(hint)
+        .accessibilityInputLabels(inputLabels)
         .accessibilityAddTraits(.isButton)
     }
 }
@@ -497,6 +550,30 @@ private struct FlipCameraButton: View {
         .accessibilityLabel("Switch camera")
         .accessibilityHint("Switches between front and back camera")
         .accessibilityInputLabels(["flip camera", "switch camera", "front camera", "back camera"])
+    }
+}
+
+/// Left-of-record lens control for the back camera. Shows the current factor
+/// ("1x" / "0.5"); tap toggles wide ↔ ultra-wide.
+private struct ZoomLensButton: View {
+    let isUltraWide: Bool
+    let scale: CGFloat
+    let action: () -> Void
+
+    private var label: String { isUltraWide ? "0.5" : "1x" }
+
+    var body: some View {
+        Button(action: action) {
+            Text(label)
+                .font(.system(size: 13 * scale, weight: .bold, design: .rounded))
+                .foregroundStyle(Color(red: 52 / 255, green: 52 / 255, blue: 52 / 255))
+                .frame(width: 40 * scale, height: 40 * scale)
+                .background(Color.white.opacity(0.75), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(isUltraWide ? "Ultra wide 0.5x" : "Standard 1x")
+        .accessibilityHint(isUltraWide ? "Switches to the standard back camera" : "Switches to the wider 0.5x camera")
+        .accessibilityInputLabels(["zoom", "0.5", "ultra wide", "wide angle", "1x"])
     }
 }
 
@@ -728,70 +805,195 @@ private struct HomeTrafficTimer: View {
 
 // MARK: - Single number dial
 
-
 private struct HomeTimeDial: View {
     @Binding var selected: Int
     let range: ClosedRange<Int>
     let size: CGSize
     let unit: AccessibilitySupport.TimeUnit
 
-    @State private var scrollID: Int?
-
-    private var values: [Int] { Array(range) }
-
-    private func clamped(_ value: Int) -> Int {
-        min(max(value, range.lowerBound), range.upperBound)
-    }
-
     var body: some View {
-        let row = size.height / 2
-        let centerPadding = max((size.height - row) / 2, 0)
-
-        ScrollView(.vertical, showsIndicators: false) {
-            LazyVStack(spacing: 0) {
-                ForEach(values, id: \.self) { number in
-                    let isSelected = number == selected
-                    Text("\(number)")
-                        .font(.custom("Special Gothic Expanded One", size: 36 * size.width / 92))
-                        .foregroundStyle(isSelected ? Color.white : Color.white.opacity(0.4))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                        .fixedSize(horizontal: true, vertical: true)
-                        .animation(.smooth(duration: 0.15), value: selected)
-                        .frame(width: size.width, height: row)
-                        .id(number)
-                }
+        HomeWheelPicker(selected: $selected, range: range, size: size)
+            .frame(width: size.width, height: size.height)
+            // The highlight stays fixed over the middle picking row, so a number
+            // brightens immediately when it scrolls into the selected area.
+            .mask {
+                LinearGradient(
+                    stops: [
+                        .init(color: .white.opacity(0.35), location: 0),
+                        .init(color: .white.opacity(0.4), location: 0.32),
+                        .init(color: .white, location: 0.34),
+                        .init(color: .white, location: 0.66),
+                        .init(color: .white.opacity(0.4), location: 0.68),
+                        .init(color: .white.opacity(0.35), location: 1)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
             }
-            .scrollTargetLayout()
-            .padding(.vertical, centerPadding)
-        }
-        .frame(width: size.width, height: size.height)
-        .scrollTargetBehavior(.viewAligned)
-        .scrollPosition(id: $scrollID, anchor: .center)
-        .scrollClipDisabled()
-        .clipped()
-        .clipShape(RoundedRectangle(cornerRadius: 13 * size.width / 92, style: .continuous))
-        .onAppear { if scrollID == nil { scrollID = clamped(selected) } }
-        .onChange(of: scrollID) { _, new in
-            guard let new else { return }
-            let value = clamped(new)
-            if value != selected { selected = value }
-        }
-        .onChange(of: selected) { _, new in
-            let value = clamped(new)
-            if value != new {
-                selected = value
-            } else if scrollID != value {
-                scrollID = value
-            }
-        }
-        .sensoryFeedback(.selection, trigger: selected)
-        .timeDialAccessibility(selected: $selected, range: range, unit: unit)
+            .contentShape(Rectangle())
+            .clipped()
+            .clipShape(RoundedRectangle(cornerRadius: 13 * size.width / 92, style: .continuous))
+            .sensoryFeedback(.selection, trigger: selected)
+            .timeDialAccessibility(selected: $selected, range: range, unit: unit)
     }
 }
 
-#Preview {
+/// UIKit's wheel picker owns both the highlighted row and the selection callback,
+/// so the visible selection and the SwiftUI binding cannot drift apart.
+private struct HomeWheelPicker: UIViewRepresentable {
+    @Binding var selected: Int
+    let range: ClosedRange<Int>
+    let size: CGSize
+
+    private var values: [Int] { Array(range) }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(parent: self)
+    }
+
+    func makeUIView(context: Context) -> HomeUIPickerView {
+        let picker = HomeUIPickerView()
+        picker.backgroundColor = .clear
+        picker.clipsToBounds = true
+        picker.dataSource = context.coordinator
+        picker.delegate = context.coordinator
+        picker.selectRow(index(for: selected), inComponent: 0, animated: false)
+        return picker
+    }
+
+    func updateUIView(_ picker: HomeUIPickerView, context: Context) {
+        let clampedSelection = min(max(selected, range.lowerBound), range.upperBound)
+        let selectionChanged = context.coordinator.lastAppliedSelection != clampedSelection
+        let sizeChanged = context.coordinator.lastSize != size
+        context.coordinator.parent = self
+
+        // Only drive UIKit when SwiftUI changed the value externally. Comparing
+        // against UIPickerView's live row while the wheel is moving can pull it
+        // back to the old value before `didSelectRow` gets a chance to commit.
+        if selectionChanged {
+            picker.selectRow(index(for: clampedSelection), inComponent: 0, animated: false)
+            context.coordinator.lastAppliedSelection = clampedSelection
+        }
+        if selectionChanged || sizeChanged {
+            context.coordinator.lastSize = size
+            picker.reloadAllComponents()
+        }
+    }
+
+    func sizeThatFits(
+        _ proposal: ProposedViewSize,
+        uiView: HomeUIPickerView,
+        context: Context
+    ) -> CGSize? {
+        size
+    }
+
+    private func index(for value: Int) -> Int {
+        min(max(value, range.lowerBound), range.upperBound) - range.lowerBound
+    }
+
+    final class Coordinator: NSObject, UIPickerViewDataSource, UIPickerViewDelegate {
+        var parent: HomeWheelPicker
+        var lastAppliedSelection: Int
+        var lastSize: CGSize
+
+        init(parent: HomeWheelPicker) {
+            self.parent = parent
+            self.lastAppliedSelection = min(
+                max(parent.selected, parent.range.lowerBound),
+                parent.range.upperBound
+            )
+            self.lastSize = parent.size
+        }
+
+        func numberOfComponents(in pickerView: UIPickerView) -> Int { 1 }
+
+        func pickerView(_ pickerView: UIPickerView, numberOfRowsInComponent component: Int) -> Int {
+            parent.values.count
+        }
+
+        func pickerView(_ pickerView: UIPickerView, rowHeightForComponent component: Int) -> CGFloat {
+            // Three equal interaction rows: previous, selected, and next.
+            parent.size.height / 3
+        }
+
+        func pickerView(_ pickerView: UIPickerView, widthForComponent component: Int) -> CGFloat {
+            parent.size.width
+        }
+
+        func pickerView(
+            _ pickerView: UIPickerView,
+            viewForRow row: Int,
+            forComponent component: Int,
+            reusing view: UIView?
+        ) -> UIView {
+            let label = (view as? UILabel) ?? UILabel()
+
+            label.text = "\(parent.values[row])"
+            label.textAlignment = .center
+            label.textColor = .white
+            let fontSize = 42 * parent.size.width / 92
+            label.font = UIFont(
+                name: "Special Gothic Expanded One",
+                size: fontSize
+            ) ?? .systemFont(ofSize: fontSize, weight: .black)
+            label.adjustsFontSizeToFitWidth = true
+            label.minimumScaleFactor = 0.7
+            return label
+        }
+
+        func pickerView(_ pickerView: UIPickerView, didSelectRow row: Int, inComponent component: Int) {
+            let value = parent.values[row]
+            lastAppliedSelection = value
+            if parent.selected != value {
+                parent.selected = value
+            }
+            pickerView.reloadAllComponents()
+        }
+    }
+}
+
+/// Removes UIPickerView's system selection plate and keeps UIKit's hit-testing
+/// bounds identical to the visible black dial bounds supplied by SwiftUI.
+private final class HomeUIPickerView: UIPickerView {
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        clipsToBounds = true
+        clearSystemBackgrounds(in: self)
+    }
+
+    private func clearSystemBackgrounds(in view: UIView) {
+        for subview in view.subviews {
+            if !(subview is UILabel) {
+                subview.backgroundColor = .clear
+            }
+            clearSystemBackgrounds(in: subview)
+        }
+    }
+}
+
+private extension HomePage {
+    static var readyPreview: HomePage {
+        var page = HomePage()
+        page._hours = State(initialValue: 2)
+        page._minutes = State(initialValue: 30)
+        return page
+    }
+}
+
+#Preview("Idle") {
     HomePage()
         .environmentObject(SessionTimerViewModel())
         .environmentObject(SessionRecordingViewModel())
+        .environmentObject(FocusViewModel())
+        .modelContainer(for: [Session.self, Distraction.self, PeriodWrap.self], inMemory: true)
+}
+
+#Preview("Ready") {
+    HomePage.readyPreview
+        .id("ready")
+        .environmentObject(SessionTimerViewModel())
+        .environmentObject(SessionRecordingViewModel())
+        .environmentObject(FocusViewModel())
+        .modelContainer(for: [Session.self, Distraction.self, PeriodWrap.self], inMemory: true)
 }

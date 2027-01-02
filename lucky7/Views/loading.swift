@@ -13,6 +13,7 @@ struct Loading: View {
     @State private var selectedTab = 0
     @StateObject private var tabBarVisibility = TabBarVisibility()
     @State private var pendingRecoverySession: PendingRecoverySession?
+    @AppStorage(WrappedNotification.tappedKey) private var wrappedNotificationTapped = false
 
     private struct PendingRecoverySession: Identifiable {
         let id: UUID
@@ -51,7 +52,7 @@ struct Loading: View {
                         .allowsHitTesting(selectedTab == 0)
                         .zIndex(selectedTab == 0 ? 1 : 0)
 
-                    MonitorScreen()
+                    MonitorScreen(isActiveTab: selectedTab == 1)
                         .opacity(selectedTab == 1 ? 1 : 0)
                         .allowsHitTesting(selectedTab == 1)
                         .zIndex(selectedTab == 1 ? 1 : 0)
@@ -68,8 +69,14 @@ struct Loading: View {
                     UIApplication.shared.enableTapToDismissKeyboard()
                     loadPendingRecoveryIfNeeded()
                 }
-                .onReceive(NotificationCenter.default.publisher(for: .returnToHomeTab)) { _ in
-                    withAnimation(.easeInOut(duration: 0.2)) { selectedTab = 0 }
+                .onReceive(NotificationCenter.default.publisher(for: .returnToMySessionsTab)) { _ in
+                    withAnimation(.easeInOut(duration: 0.2)) { selectedTab = 1 }
+                }
+                .onChange(of: wrappedNotificationTapped, initial: true) { _, tapped in
+                    guard tapped else { return }
+                    // Home only hides the tab bar during a session, and that goes first. The banner stays for later.
+                    let isBusy = selectedTab == 0 && tabBarVisibility.isHidden || SessionEndRecovery.pendingSessionID != nil
+                    if isBusy { wrappedNotificationTapped = false } else { selectedTab = 1 }
                 }
                 .fullScreenCover(item: $pendingRecoverySession) { recovery in
                     SessionDetails(
@@ -77,10 +84,12 @@ struct Loading: View {
                         onSave: {
                             SessionEndRecovery.clear(recovery.id)
                             pendingRecoverySession = nil
+                            selectedTab = 1
                         },
                         onFlowComplete: {
                             SessionEndRecovery.clear(recovery.id)
                             pendingRecoverySession = nil
+                            selectedTab = 1
                         }
                     )
                 }

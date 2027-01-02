@@ -1,0 +1,21 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="786.807" height="839.155" viewBox="0 0 786.807 839.155" fill="none" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="Group 84">
+<circle id="Ellipse 6" opacity="0.2" cx="393.403" cy="393.403" r="393.403" fill="url(#pattern0_0_101)"/>
+<circle id="Ellipse 7" opacity="0.2" cx="393.516" cy="393.577" r="317.847" fill="url(#pattern1_0_101)"/>
+<circle id="Ellipse 8" opacity="0.2" cx="392.863" cy="605.923" r="233.233" fill="url(#pattern2_0_101)"/>
+</g>
+<defs>
+<pattern id="pattern0_0_101" patternUnits="userSpaceOnUse" patternTransform="matrix(2.4822 0 0 2.4822 392.773 392.773)" preserveAspectRatio="none" viewBox="0 0 17.73 17.73" width="1" height="1">
+<g id="pattern0_0_101_inner">
+<circle id="Ellipse 1" cx="4.5" cy="4.5" r="4.5" fill="white"/>
+</g>
+</pattern><pattern id="pattern1_0_101" patternUnits="userSpaceOnUse" patternTransform="matrix(2.4822 0 0 2.4822 392.886 392.947)" preserveAspectRatio="none" viewBox="0 0 17.73 17.73" width="1" height="1">
+<g id="pattern1_0_101_inner">
+<circle id="Ellipse 1" cx="4.5" cy="4.5" r="4.5" fill="white"/>
+</g>
+</pattern><pattern id="pattern2_0_101" patternUnits="userSpaceOnUse" patternTransform="matrix(2.4822 0 0 2.4822 392.233 605.293)" preserveAspectRatio="none" viewBox="0 0 17.73 17.73" width="1" height="1">
+<g id="pattern2_0_101_inner">
+<circle id="Ellipse 1" cx="4.5" cy="4.5" r="4.5" fill="white"/>
+</g>
+</pattern></defs>
+</svg>

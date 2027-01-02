@@ -7,61 +7,64 @@ import SwiftUI
 import SwiftData
 
 struct MonitorScreen: View {
+    /// Stays alive behind the Home tab, so the banner has to know when to stop moving.
+    var isActiveTab = true
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \Session.startTime, order: .reverse) private var sessions: [Session]
     @Query private var periodWraps: [PeriodWrap]
+    @Query private var distractions: [Distraction]
     @State private var showSearch = false
     @State private var showSettings = false
     @State private var weeklyNotReady = false
 
-    /// Sessions grouped by calendar month (newest first), each month split into real
-    /// 7-day weeks. A week that straddles a month boundary is kept whole and filed
-    /// under the month most of its sessions fall in, so there's no stray fragment week.
+    /// Sessions grouped by their actual calendar month (newest first), then by their
+    /// calendar week within that month. Cross-month weeks are split at the month
+    /// boundary so a September session can never be counted in October.
     private var monthGroups: [MonthGroup] {
         let calendar = Calendar.current
+        // Only for the "Week 1" label. In much of Europe a month can start with week 0.
+        var weekNumbers = calendar
+        weekNumbers.minimumDaysInFirstWeek = 1
         let now = Date()
         let currentMonthStart = calendar.date(from: calendar.dateComponents([.year, .month], from: now))
         let currentWeekStart = calendar.dateInterval(of: .weekOfYear, for: now)?.start
 
-        // 1. Group sessions into real 7-day calendar weeks.
-        let byWeekStart = Dictionary(grouping: sessions) { session -> Date in
-            calendar.dateInterval(of: .weekOfYear, for: session.startTime)?.start ?? session.startTime
+        // Month first is important: grouping by week first lets a week spanning two
+        // months carry records from the previous month into the next one.
+        let sessionsByMonth = Dictionary(grouping: sessions) { session -> Date in
+            calendar.date(
+                from: calendar.dateComponents([.year, .month], from: session.startTime)
+            ) ?? session.startTime
         }
 
-        // 2. For each week, choose the month most of its sessions land in (ties -> later month).
-        let pendingWeeks = byWeekStart.map { (weekStart, weekSessions) -> (weekStart: Date, monthStart: Date, sessions: [Session], total: TimeInterval, isCurrent: Bool) in
-            let sorted = weekSessions.sorted { $0.startTime > $1.startTime }
-            let total = sorted.reduce(0) { $0 + $1.actualDuration }
-            let byMonth = Dictionary(grouping: sorted) { session in
-                calendar.date(from: calendar.dateComponents([.year, .month], from: session.startTime)) ?? session.startTime
+        return sessionsByMonth.keys.sorted(by: >).map { monthStart in
+            let monthSessions = sessionsByMonth[monthStart] ?? []
+            let byWeekStart = Dictionary(grouping: monthSessions) { session -> Date in
+                calendar.dateInterval(of: .weekOfYear, for: session.startTime)?.start
+                    ?? session.startTime
             }
-            let monthStart = byMonth.max {
-                $0.value.count != $1.value.count ? $0.value.count < $1.value.count : $0.key < $1.key
-            }?.key ?? weekStart
-            return (weekStart, monthStart, sorted, total, weekStart == currentWeekStart)
-        }
+            let weeks: [WeekGroup] = byWeekStart.map { weekStart, weekSessions in
+                let sorted = weekSessions.sorted { $0.startTime > $1.startTime }
+                let representativeDate = sorted.first?.startTime ?? weekStart
+                let weekNumber = weekNumbers.component(.weekOfMonth, from: representativeDate)
 
-        // 3. Bucket weeks by month; number them oldest-first, display newest-first.
-        let byMonth = Dictionary(grouping: pendingWeeks) { $0.monthStart }
-
-        return byMonth.keys.sorted(by: >).map { monthStart in
-            let weeksAsc = (byMonth[monthStart] ?? []).sorted { $0.weekStart < $1.weekStart }
-            let weeks: [WeekGroup] = weeksAsc.enumerated()
-                .map { index, week in
-                    WeekGroup(
-                        id: week.weekStart,
-                        number: index + 1,
-                        sessions: week.sessions,
-                        totalDuration: week.total,
-                        isCurrent: week.isCurrent
-                    )
-                }
+                return WeekGroup(
+                    // Use the first date belonging to this month as the identity. This
+                    // makes both sides of a cross-month week distinct segments.
+                    id: max(weekStart, monthStart),
+                    monthStart: monthStart,
+                    number: weekNumber,
+                    sessions: sorted,
+                    totalDuration: sorted.reduce(0) { $0 + $1.focusDuration() },
+                    isCurrent: monthStart == currentMonthStart && weekStart == currentWeekStart
+                )
+            }
                 .sorted { $0.id > $1.id }
-            let monthTotal = weeksAsc.reduce(0) { $0 + $1.total }
+
             return MonthGroup(
                 id: monthStart,
                 weeks: weeks,
-                totalDuration: monthTotal,
+                totalDuration: monthSessions.reduce(0) { $0 + $1.focusDuration() },
                 isCurrentMonth: monthStart == currentMonthStart
             )
         }
@@ -158,6 +161,10 @@ struct MonitorScreen: View {
     private var feed: some View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 16) {
+                if let year = YearWrapped(sessions: sessions, distractions: distractions) {
+                    WrappedBanner(year: year, isVisible: isActiveTab)
+                }
+
                 ForEach(monthGroups) { month in
                     MonthHeader(title: month.title)
 
@@ -249,8 +256,9 @@ struct MonthGroup: Identifiable {
 }
 
 struct WeekGroup: Identifiable {
-    let id: Date            // start of the week
-    let number: Int         // sequential position within its month (1 = earliest)
+    let id: Date            // start of this week segment, clamped to its month
+    let monthStart: Date    // used to keep analytics inside the displayed month
+    let number: Int         // actual Calendar week-of-month, including empty weeks
     let sessions: [Session]
     let totalDuration: TimeInterval
     let isCurrent: Bool     // contains today — starts expanded
@@ -269,7 +277,9 @@ struct WeekCard: View {
     let week: WeekGroup
     /// Called instead of navigating when the week hasn't ended yet.
     var onBlocked: () -> Void = {}
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var userExpanded: Bool
+    @State private var hasLoadedRows = false
 
     init(week: WeekGroup, onBlocked: @escaping () -> Void = {}) {
         self.week = week
@@ -310,28 +320,29 @@ struct WeekCard: View {
                         .buttonStyle(.plain)
                 } else {
                     NavigationLink {
-                        WeeklyAnalyticScreen(weekStart: week.id)
+                        WeeklyAnalyticScreen(
+                            weekStart: week.id,
+                            segmentMonthStart: week.monthStart
+                        )
                     } label: { weekPill }
                     .buttonStyle(.plain)
                 }
 
-                Spacer()
-
-                // Duration + chevron toggles expand/collapse.
-                Button {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        userExpanded.toggle()
-                    }
-                } label: {
+                // The remaining header area toggles the disclosure.
+                Button(action: toggleExpanded) {
                     HStack(spacing: 12) {
+                        Spacer(minLength: 0)
                         Text(TimeFormatter.shortDuration(week.totalDuration))
                             .font(.system(size: 15, weight: .heavy))
                             .foregroundColor(.black)
 
-                        Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                        Image(systemName: "chevron.down")
+                            .rotationEffect(.degrees(isExpanded ? -180 : 0))
                             .font(.system(size: 14, weight: .bold))
                             .foregroundColor(.black)
                     }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(isExpanded ? "Collapse \(week.title)" : "Expand \(week.title)")
@@ -340,22 +351,33 @@ struct WeekCard: View {
             }
             .padding(16)
 
-            if isExpanded {
-                ForEach(week.sessions) { session in
-                    rowDivider
+            VStack(spacing: 0) {
+                if isExpanded || hasLoadedRows {
+                    VStack(spacing: 0) {
+                        ForEach(week.sessions) { session in
+                            rowDivider
 
-                    NavigationLink {
-                        // No live capture frames here; SessionAnalytics pulls a
-                        // poster frame from the saved wrapped video instead of
-                        // showing an activity snapshot.
-                        SessionAnalytics(sessionId: session.id)
-                    } label: {
-                        SessionRow(session: session, showsCard: false)
+                            NavigationLink {
+                                // No live capture frames here; SessionAnalytics pulls a
+                                // poster frame from the saved wrapped video instead of
+                                // showing an activity snapshot.
+                                SessionAnalytics(sessionId: session.id)
+                            } label: {
+                                SessionRow(session: session, showsCard: false)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Opens session analytics and video")
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Opens session analytics and video")
+                    .fixedSize(horizontal: false, vertical: true)
+                    .transition(.identity)
                 }
             }
+            .frame(maxWidth: .infinity)
+            .frame(height: isExpanded ? nil : 0, alignment: .top)
+            .clipped()
+            .allowsHitTesting(isExpanded)
+            .accessibilityHidden(!isExpanded)
         }
         .background(
             RoundedRectangle(cornerRadius: 24)
@@ -365,6 +387,14 @@ struct WeekCard: View {
                         .stroke(Color.black, lineWidth: 2)
                 )
         )
+    }
+
+    private func toggleExpanded() {
+        // Retain opened rows so collapse clips them instead of removing them mid-motion.
+        hasLoadedRows = true
+        withAnimation(reduceMotion ? nil : .smooth(duration: isExpanded ? 0.20 : 0.32)) {
+            userExpanded.toggle()
+        }
     }
 
     /// Hairline separator between the header and each session row.
@@ -475,7 +505,7 @@ struct SessionRow: View {
                     .font(.system(size: 16, weight: .black))
                     .foregroundColor(.black)
                     .lineLimit(2)
-                Text(TimeFormatter.longDuration(session.actualDuration))
+                Text(TimeFormatter.longDuration(session.focusDuration()))
                     .font(.system(size: 12, weight: .medium))
                     .foregroundColor(Color.black.opacity(0.7))
             }
@@ -491,7 +521,7 @@ struct SessionRow: View {
         .background(cardBackground)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(titleText), \(monthText) \(dayText)")
-        .accessibilityValue(TimeFormatter.longDuration(session.actualDuration))
+        .accessibilityValue(TimeFormatter.longDuration(session.focusDuration()))
         .accessibilityAddTraits(.isButton)
     }
 
@@ -515,38 +545,59 @@ struct RewindRow: View {
     var duration: String
 
     var body: some View {
-        HStack(spacing: 16) {
-            // Play Icon
+        HStack(spacing: 10) {
             Image(systemName: "play.circle")
-                .font(.system(size: 32, weight: .heavy))
-                .foregroundColor(.white)
-                .padding(4)
-//                .background(Circle().fill(Color.white))
-//                .overlay(Circle().stroke(Color.black, lineWidth: 2))
+                .font(.system(size: 24, weight: .heavy))
+                .frame(width: 24, height: 31)
 
-            // Title with outline effect (stacked shadows mimic a hard black stroke)
             Text(title)
                 .font(.custom("Special Gothic Expanded One", size: 20))
-                .foregroundColor(.white)
+                .fixedSize(horizontal: false, vertical: true)
 
-            Spacer()
+            Spacer(minLength: 0)
 
             Text(duration)
                 .font(.system(size: 12, weight: .heavy))
-                .foregroundColor(.white)
+                .fixedSize()
         }
+        .foregroundStyle(.white)
         .padding(.horizontal, 16)
-        .padding(.vertical, 16)
-        .background(
-            RoundedRectangle(cornerRadius: 20)
-                .fill(
-                    LinearGradient(
-                        colors: [Color.red, Color.yellow, Color.green],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                )
-        )
+        .padding(.vertical, 14)
+        .background {
+            GeometryReader { geometry in
+                let scale = geometry.size.width / 354
+                ZStack(alignment: .topLeading) {
+                    Canvas { context, size in
+                        let gradient = Gradient(stops: [
+                            .init(color: Color(red: 211 / 255, green: 0, blue: 4 / 255), location: 0),
+                            .init(color: Color(red: 239 / 255, green: 163 / 255, blue: 0), location: 0.533654),
+                            .init(color: Color(red: 0, green: 171 / 255, blue: 28 / 255), location: 1)
+                        ])
+                        context.fill(
+                            Path(CGRect(origin: .zero, size: size)),
+                            with: .linearGradient(gradient, startPoint: .zero,
+                                                  endPoint: CGPoint(x: size.width, y: 0))
+                        )
+                    }
+                    Image("MonthlyRewindHalo")
+                        .resizable()
+                        .frame(width: 276 * scale, height: 276 * scale)
+                        .position(x: 177 * scale, y: 46 * scale)
+                    Image("MonthlyRewindCenter")
+                        .resizable()
+                        .frame(width: 173 * scale, height: 173 * scale)
+                        .position(x: geometry.size.width / 2 + 0.5 * scale,
+                                  y: geometry.size.height / 2 + 17 * scale)
+                    Image("MonthlyRewindOuter")
+                        .resizable()
+                        .frame(width: 354 * scale, height: 354 * scale)
+                        .position(x: 177 * scale, y: 46 * scale)
+                }
+            }
+            .accessibilityHidden(true)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(.black, lineWidth: 1))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(title), \(duration)")
         .accessibilityHint("Plays the monthly session rewind video")

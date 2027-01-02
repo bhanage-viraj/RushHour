@@ -6,6 +6,8 @@
 import SwiftUI
 import SwiftData
 import UIKit
+import FamilyControls
+import ManagedSettings
 
 struct SessionAnalytics: View {
     var sessionId: UUID
@@ -14,6 +16,7 @@ struct SessionAnalytics: View {
 
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @Query private var sessions: [Session]
 
@@ -26,6 +29,11 @@ struct SessionAnalytics: View {
     @State private var showDeleteConfirm = false
     @State private var fullscreenSnapshot: FullscreenSnapshot?
     @State private var isShowingShareComposer = false
+    @State private var isEditingSession = false
+    @State private var showDeleteError = false
+    @ScaledMetric(relativeTo: .body) private var distractionHeadingHeight = 14.0
+    @ScaledMetric(relativeTo: .body) private var distractionAppHeight = 15.0
+    @ScaledMetric(relativeTo: .body) private var distractionReasonHeight = 18.0
 
     init(sessionId: UUID, videoFrames: [UIImage] = [], onClose: (() -> Void)? = nil) {
         self.sessionId = sessionId
@@ -65,13 +73,25 @@ struct SessionAnalytics: View {
         TimeFormatter.shortDuration(seconds)
     }
 
+    private func formatDistractionDuration(_ seconds: TimeInterval) -> String {
+        let total = max(0, Int(seconds))
+        let hours = total / 3600
+        let minutes = (total % 3600) / 60
+        let seconds = total % 60
+        var parts: [String] = []
+        if hours > 0 { parts.append("\(hours) hour\(hours == 1 ? "" : "s")") }
+        if minutes > 0 { parts.append("\(minutes) min") }
+        if seconds > 0 || parts.isEmpty { parts.append("\(seconds) sec") }
+        return parts.joined(separator: " ")
+    }
+
     private var durationBreakdown: (whole: Int, focus: Int, distracted: Int) {
         let whole = max(0, Int((session?.actualDuration ?? 0).rounded()))
         let distracted = min(
             whole,
             max(0, Int(distractionStat.totalDistractionDuration.rounded()))
         )
-        let focus = max(whole - distracted, 0)
+        let focus = max(0, Int((session?.focusDuration(distractedDuration: distractionStat.totalDistractionDuration) ?? 0).rounded()))
         return (whole, focus, distracted)
     }
 
@@ -105,7 +125,7 @@ struct SessionAnalytics: View {
     private var shareMetadata: WrapShareMetadata {
         WrapShareMetadata(
             title: displayTitle,
-            duration: wholeSessionText,
+            duration: formatDuration(session?.focusDuration() ?? 0),
             date: dateText.capitalized
         )
     }
@@ -132,55 +152,77 @@ struct SessionAnalytics: View {
     // MARK: - Body
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Button(action: close) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 20, weight: .bold))
-                        .foregroundColor(.white)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("Close")
-                .accessibilityHint("Closes session analytics")
-                .accessibilityInputLabels(["close", "done", "exit"])
-
-                Spacer()
-
-                shareButton
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 10)
-
+        NavigationStack {
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 24) {
+                VStack(spacing: 16) {
                     statsCard
                     detailCard
+                    distractionsCard
+                    deleteButton
                 }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 24)
+                .padding(.horizontal, 16)
+                .padding(.top, 64)
+                .padding(.bottom, 38)
+                .frame(maxWidth: 450)
+                .frame(maxWidth: .infinity)
             }
-
-            deleteButton
-        }
-        .background {
-            Color("CanvasBlue")
-                .overlay {
-                    Image("PatternBackground")
-                        .resizable()
-                        .scaledToFill()
+            .scrollClipDisabled()
+            .background {
+                Color("SessionDetailsBlue")
+                    .overlay {
+                        GeometryReader { geometry in
+                            Image("AnalyticsPattern")
+                                .resizable()
+                                .frame(width: 786.807, height: 839.155)
+                                .position(x: geometry.size.width / 2 + 0.4, y: 463.578)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .clipped()
+                    .ignoresSafeArea()
+            }
+            .navigationTitle("")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .toolbarColorScheme(.dark, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(action: close) { Image(systemName: "chevron.left").font(.system(size: 20)) }
+                        .tint(.white)
+                        .accessibilityLabel("Back to My Sessions")
+                        .accessibilityInputLabels(["back", "close", "done"])
                 }
-                .clipped()
-                .ignoresSafeArea()
-                .accessibilityHidden(true)
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { isEditingSession = true } label: {
+                        Image(systemName: "pencil")
+                            .font(.system(size: 20))
+                    }
+                    .tint(.white)
+                    .disabled(session == nil)
+                    .accessibilityLabel("Edit session details")
+                }
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                ToolbarItem(placement: .topBarTrailing) { shareButton }
+            }
         }
+        .preferredColorScheme(.dark)
         .overlay {
-            if showDeleteConfirm {
-                deleteConfirmation
-            }
+            if showDeleteConfirm { deleteConfirmation }
         }
         .navigationBarBackButtonHidden(true)
-        .toolbar(.hidden, for: .navigationBar)
+        .fullScreenCover(isPresented: $isEditingSession) {
+            SessionDetails(
+                sessionId: sessionId,
+                videoFrames: videoFrames.isEmpty ? (thumbnailImage.map { [$0] } ?? []) : videoFrames,
+                isEditing: true,
+                onSave: { isEditingSession = false }
+            )
+        }
+        .alert("Could not delete session", isPresented: $showDeleteError) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Your session and its video are safe. Please try again.")
+        }
         .hidesFloatingTabBar()
         .onAppear {
             if let session {
@@ -194,7 +236,10 @@ struct SessionAnalytics: View {
             await loadThumbnailIfNeeded()
         }
         .fullScreenCover(isPresented: $isShowingWrappedVideo) {
-            WrappedVideoScreen(kind: .session(sessionId), videoFrames: videoFrames)
+            // The cover starts a fresh hierarchy, so it needs its own stack for the toolbar.
+            NavigationStack {
+                WrappedVideoScreen(kind: .session(sessionId), videoFrames: videoFrames, isModal: true)
+            }
         }
         .fullScreenCover(isPresented: $isShowingShareComposer) {
             if let sourceURL = shareableVideoURL {
@@ -223,9 +268,8 @@ struct SessionAnalytics: View {
 
     private var shareIcon: some View {
         Image(systemName: "square.and.arrow.up")
-            .font(.system(size: 20, weight: .semibold))
+            .font(.system(size: 20))
             .foregroundColor(.white)
-            .frame(width: 44, height: 44)
             .contentShape(Rectangle())
             .opacity(shareableVideoURL == nil ? 0.45 : 1)
             .accessibilityLabel("Share session wrap")
@@ -238,81 +282,96 @@ struct SessionAnalytics: View {
     }
 
     private var statsCard: some View {
-        PatternBorderedCard(edges: [.top], cornerRadius: 30) {
-            VStack(spacing: 30) {
-                Spacer().frame(height: 50)
-
-                VStack(spacing: 24) {
-                    HStack {
-                        StatView(title: "Whole Session", value: wholeSessionText)
-                        StatView(title: "Focus Duration", value: focusDurationText)
-                    }
-                    HStack {
-                        StatView(title: "Distraction Count", value: distractionCountText)
-                        StatView(title: "Distracted Duration", value: distractedDurationText)
-                    }
+        PatternBorderedCard(edges: [.top], cornerRadius: 24, stripHeight: 10, stripWidth: 360) {
+            VStack(spacing: 32) {
+                Color.clear.frame(height: 88)
+                LazyVGrid(
+                    columns: Array(repeating: GridItem(.flexible(), spacing: 18),
+                                   count: dynamicTypeSize.isAccessibilitySize ? 1 : 2),
+                    spacing: 18
+                ) {
+                    StatView(title: "Whole Session", value: wholeSessionText)
+                    StatView(title: "Focus Duration", value: focusDurationText)
+                    StatView(title: "Distraction Count", value: distractionCountText)
+                    StatView(title: "Distracted Duration", value: distractedDurationText)
                 }
-                .padding(.bottom, 30)
+                .padding(.horizontal, 8)
             }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 32)
         }
-        .overlay(alignment: .top) { playPreview.offset(y: -65) }
-        .padding(.top, 70)
+        .overlay(alignment: .top) { playPreview.offset(y: -88) }
     }
 
     private var playPreview: some View {
-        ZStack(alignment: .bottomTrailing) {
-            Group {
-                if let frame = thumbnailImage {
-                    Image(uiImage: frame)
-                        .resizable()
-                        .scaledToFill()
-                } else {
-                    Image(systemName: "person.crop.circle.fill")
-                        .resizable()
-                        .scaledToFill()
-                        .foregroundColor(.gray.opacity(0.5))
-                        .background(Color.white)
-                }
-            }
-            .frame(width: 130, height: 130)
-            .clipShape(Circle())
-            .overlay(Circle().stroke(Color.black, lineWidth: 3))
+        Button {
+            guard playableVideoURL != nil else { return }
+            isShowingWrappedVideo = true
+        } label: {
+            ZStack(alignment: .bottomTrailing) {
+                ZStack {
+                    Group {
+                        if let frame = thumbnailImage {
+                            Image(uiImage: frame)
+                                .resizable()
+                                .scaledToFill()
+                        } else {
+                            Image(systemName: "person.crop.circle.fill")
+                                .resizable()
+                                .scaledToFill()
+                                .foregroundColor(.gray.opacity(0.5))
+                                .background(Color.white)
+                        }
+                    }
+                    .frame(width: 210, height: 208)
+                    .clipShape(Capsule())
+                    .offset(x: -1)
 
-            Button(action: {
-                guard playableVideoURL != nil else { return }
-                isShowingWrappedVideo = true
-            }) {
-                Image(systemName: "play.fill")
-                    .font(.system(size: 16, weight: .black))
+                    Image("AnalyticsPreviewRing")
+                        .resizable()
+                        .frame(width: 214, height: 214)
+                }
+                .frame(width: 208, height: 208)
+                .mask {
+                    Image("AnalyticsPreviewMask")
+                        .resizable()
+                        .frame(width: 210, height: 210)
+                }
+                .compositingGroup()
+                .shadow(color: .black, radius: 0, y: 3)
+
+                Image(systemName: "arrowtriangle.forward.fill")
+                    .font(.system(size: 18, weight: .black))
                     .foregroundColor(.white)
-                    .padding(15)
+                    .frame(width: 48, height: 48)
                     .background(Circle().fill(Color.black))
+                    .opacity(playableVideoURL == nil ? 0.45 : 1)
             }
-            .disabled(playableVideoURL == nil)
-            .opacity(playableVideoURL == nil ? 0.45 : 1)
-            .offset(x: 5, y: 5)
-            .accessibilityLabel("Play session wrap video")
-            .accessibilityHint(playableVideoURL == nil ? "The wrap is still finishing" : "Opens the timelapse video for this session")
-            .accessibilityInputLabels(["play", "play video", "watch wrap"])
+            .frame(width: 208, height: 208)
+            .contentShape(Rectangle())
         }
-        .accessibilityElement(children: .contain)
+        .buttonStyle(.plain)
+        .disabled(playableVideoURL == nil)
+        .accessibilityLabel("Play session wrap video")
+        .accessibilityHint(playableVideoURL == nil ? "The wrap is still finishing" : "Opens the timelapse video for this session")
+        .accessibilityInputLabels(["play", "play video", "watch wrap"])
     }
 
     private var detailCard: some View {
-        PatternBorderedCard(edges: [.bottom], cornerRadius: 30) {
-            VStack(alignment: .center, spacing: 16) {
-                Text(displayTitle)
-                    .font(.system(size: 22, weight: .black))
-                    .foregroundColor(.black)
-                    .multilineTextAlignment(.center)
-                    .padding(.top, 10)
+        PatternBorderedCard(edges: [], cornerRadius: 24) {
+            VStack(spacing: 24) {
+                VStack(spacing: 8) {
+                    Text(displayTitle)
+                        .font(.custom("Special Gothic Expanded One", size: 20))
+                        .multilineTextAlignment(.center)
+                        .foregroundColor(.black)
 
-                Text(displaySummary)
-                    .multilineTextAlignment(.center)
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundColor(Color(UIColor.darkGray))
-                    .lineSpacing(4)
-                    .padding(.horizontal, 10)
+                    Text(displaySummary)
+                        .multilineTextAlignment(.center)
+                        .font(.system(size: 13))
+                        .foregroundColor(Color("SessionDetailsBlack80"))
+                        .lineSpacing(2.5)
+                }
 
                 if savedSnapshots.isEmpty {
                     snapshotsEmptyLabel
@@ -320,9 +379,83 @@ struct SessionAnalytics: View {
                     snapshotRow
                 }
             }
-            .padding(24)
-            .padding(.bottom, 16) // clearance above the bottom checkerboard strip
+            .padding(.horizontal, 20)
+            .padding(.vertical, 32)
         }
+    }
+
+    private var distractionsCard: some View {
+        PatternBorderedCard(edges: [.bottom], cornerRadius: 24, stripHeight: 10, stripWidth: 360) {
+            VStack(spacing: 24) {
+                Text("YOUR DISTRACTIONS")
+                    .font(.custom("Special Gothic Expanded One", size: 12))
+                    .foregroundStyle(Color("SessionDetailsBlack"))
+                    .frame(minHeight: distractionHeadingHeight)
+
+                if distractionStat.distractions.isEmpty {
+                    Text("No distractions recorded for this session.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color("SessionDetailsBlack80"))
+                        .multilineTextAlignment(.center)
+                } else {
+                    VStack(spacing: 0) {
+                        ForEach(distractionStat.distractions) { distraction in
+                            distractionRow(distraction)
+                                .overlay(alignment: .bottom) {
+                                    if distraction.id != distractionStat.distractions.last?.id {
+                                        Rectangle().fill(Color.black.opacity(0.2)).frame(height: 1)
+                                    }
+                                }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 32)
+        }
+    }
+
+    private func distractionRow(_ distraction: Distraction) -> some View {
+        let token = distraction.tokenData.flatMap { try? JSONDecoder().decode(ApplicationToken.self, from: $0) }
+        let reason = distraction.reason.trimmingCharacters(in: .whitespacesAndNewlines)
+        let duration = session.map { distraction.duration(overlapping: $0) } ?? max(distraction.distractionDuration, 0)
+        return HStack(alignment: .top, spacing: 16) {
+            Group {
+                if let token {
+                    Label(token).labelStyle(.iconOnly)
+                } else {
+                    Image(systemName: "questionmark.app.dashed")
+                        .foregroundStyle(.gray)
+                }
+            }
+            .font(.system(size: 30))
+            .frame(width: 32, height: 32)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(distraction.resolvedAppName ?? "Blocked App")
+                        .font(.custom("Special Gothic Expanded One", size: 14))
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    Text(formatDistractionDuration(duration))
+                        .font(.system(size: 10))
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                .frame(height: distractionAppHeight)
+                Text(reason.isEmpty ? "No reason recorded." : reason)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Color.black.opacity(0.8))
+                    .lineSpacing(2.5)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(minHeight: distractionReasonHeight, alignment: .leading)
+            }
+            .foregroundStyle(.black)
+        }
+        .padding(.vertical, 12)
+        .padding(.trailing, 8)
+        .accessibilityElement(children: .combine)
     }
 
     // No photos → keep this compact so the card doesn't reserve empty space.
@@ -352,23 +485,23 @@ struct SessionAnalytics: View {
                 Spacer(minLength: 0)
             }
         }
-        .frame(height: 140)
-        .padding(.top, 10)
+        .frame(height: 153)
+        .padding(.horizontal, 10)
     }
 
     // A fixed-size clear box owns the layout, so a landscape photo
     // can never stretch the row — the image just fills it and crops.
     private func snapshotTile(image: UIImage, index: Int, width: CGFloat) -> some View {
         Color.clear
-            .frame(width: width, height: 140)
+            .frame(width: width, height: 153)
             .overlay {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFill()
             }
-            .clipShape(RoundedRectangle(cornerRadius: 16))
-            .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.black, lineWidth: 2))
-            .contentShape(RoundedRectangle(cornerRadius: 16))
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.black, lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: 12))
             .accessibilityLabel("Activity snapshot \(index + 1)")
             .accessibilityHint("Opens snapshot full screen")
             .accessibilityAddTraits(.isButton)
@@ -381,26 +514,20 @@ struct SessionAnalytics: View {
         Button {
             withAnimation(.easeInOut(duration: 0.2)) { showDeleteConfirm = true }
         } label: {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Image(systemName: "trash")
-                    .font(.system(size: 16, weight: .bold))
+                    .font(.system(size: 14, weight: .bold))
                 Text("DELETE")
-                    .font(.custom("Special Gothic Expanded One", size: 16))
+                    .font(.custom("Special Gothic Expanded One", size: 14))
             }
-            .foregroundColor(Color("ButtonRed"))
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 18)
-            .background(
-                RoundedRectangle(cornerRadius: 30)
-                    .fill(Color.white)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 30)
-                    .stroke(Color("ButtonRed"), lineWidth: 2)
-            )
+            .foregroundStyle(Color("SessionDetailsRed"))
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(.white, in: Capsule())
+            .overlay(Capsule().stroke(Color("SessionDetailsRed"), lineWidth: 1))
         }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 30)
+        .buttonStyle(.plain)
+        .frame(maxWidth: 359)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityLabel("Delete session")
         .accessibilityHint("Permanently deletes this session and its video")
         .accessibilityInputLabels(["delete", "remove session"])
@@ -486,27 +613,25 @@ struct SessionAnalytics: View {
 
     private func close() {
         if let onClose {
-            // Live post-session flow: this tears the flow down back to Home.
+            // The live flow tears down recording and opens My Sessions.
             onClose()
         } else {
-            // Opened from History: pop this screen and jump the root TabView to Home.
-            NotificationCenter.default.post(name: .returnToHomeTab, object: nil)
+            // Opened from History: pop back to My Sessions.
+            NotificationCenter.default.post(name: .returnToMySessionsTab, object: nil)
             dismiss()
         }
     }
 
     private func deleteSession() {
         if let session = session {
-            // Free the video files this session left in app storage.
-            WrapStorage.delete(path: session.wrappedVideoPath)
-            WrapStorage.delete(path: session.rawClipPath)
-            // Remove the copy saved to the user's Photos library (iOS shows its own
-            // confirmation). Older sessions saved before this won't have an id.
-            if let assetId = session.photoAssetId {
-                PhotoLibrarySaver.deleteAsset(withLocalId: assetId)
+            do {
+                try SessionDeletion.delete(session, context: context)
+            } catch {
+                // Nothing was removed; stay here so the user can retry.
+                showDeleteError = true
+                return
             }
-            context.delete(session)
-            try? context.save()
+            distractionStat.distractions = []
         }
         close()
     }
@@ -533,16 +658,23 @@ struct SessionAnalytics: View {
 struct StatView: View {
     var title: String
     var value: String
+    @ScaledMetric(relativeTo: .body) private var labelHeight = 16.0
+    @ScaledMetric(relativeTo: .body) private var valueHeight = 34.0
 
     var body: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 4) {
             Text(title)
                 .font(.system(size: 12))
-                .foregroundColor(Color(UIColor.gray))
-                .kerning(1.2)
+                .foregroundColor(.black.opacity(0.7))
+                .frame(height: labelHeight)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
             Text(value)
-                .font(.system(size: 32, weight: .black))
+                .font(.custom("Special Gothic Expanded One", size: 28))
                 .foregroundColor(.black)
+                .frame(height: valueHeight)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
@@ -611,5 +743,5 @@ struct SnapshotViewer: View {
 
 #Preview {
     SessionAnalytics(sessionId: UUID(), videoFrames: [])
-        .modelContainer(for: Session.self, inMemory: true)
+        .modelContainer(for: [Session.self, Distraction.self], inMemory: true)
 }

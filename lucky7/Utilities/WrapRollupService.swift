@@ -24,8 +24,17 @@ enum WrapRollupService {
         let calendar = Calendar.current
         let now = Date()
 
-        let sessions = (try? context.fetch(FetchDescriptor<Session>())) ?? []
-        let wraps = (try? context.fetch(FetchDescriptor<PeriodWrap>())) ?? []
+        // If this load fails we don't know which videos are still in use, so stop here.
+        // Treating it as "no sessions" would make the sweep below delete every saved video.
+        let sessions: [Session]
+        let wraps: [PeriodWrap]
+        do {
+            sessions = try context.fetch(FetchDescriptor<Session>())
+            wraps = try context.fetch(FetchDescriptor<PeriodWrap>())
+        } catch {
+            print("WrapRollupService: load failed, skipping recaps and cleanup: \(error)")
+            return
+        }
 
         // --- Repair pass (must run before the safety net below ever counts references).
         // Older builds stored absolute paths; iOS rotates the container on every app
@@ -147,7 +156,7 @@ enum WrapRollupService {
             at: dir, includingPropertiesForKeys: [.creationDateKey]
         ) else { return }
         for file in files where !names.contains(file.lastPathComponent) {
-            let created = (try? file.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .distantPast
+            let created = (try? file.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .distantFuture
             if created < cutoff { try? FileManager.default.removeItem(at: file) }
         }
     }
@@ -189,7 +198,7 @@ enum WrapRollupService {
         }
         guard !clips.isEmpty else { return false }
 
-        let totalFocus = clips.reduce(0.0) { $0 + $1.session.actualDuration }
+        let totalFocus = clips.reduce(0.0) { $0 + $1.session.focusDuration() }
         let count = clips.count
 
         // Header: weekly → the week's date range; monthly → "<Month> Rewind".
@@ -218,12 +227,20 @@ enum WrapRollupService {
         // didn't actually materialise.
         guard ok, FileManager.default.fileExists(atPath: outputURL.path) else { return false }
 
-        context.insert(PeriodWrap(
+        let wrap = PeriodWrap(
             kind: kind, periodKey: key, periodStart: start, periodEnd: end,
             videoPath: outputURL.lastPathComponent, generatedAt: Date(),
             sourceSessionCount: count, totalFocusSeconds: totalFocus
-        ))
-        try? context.save()
+        )
+        context.insert(wrap)
+        do {
+            try context.save()
+        } catch {
+            // Take the unsaved row back out, or the next run sees it as done and prunes the sources.
+            context.delete(wrap)
+            print("WrapRollupService: saving \(kind) \(key) failed, keeping its source clips: \(error)")
+            return false
+        }
         return true
     }
 }

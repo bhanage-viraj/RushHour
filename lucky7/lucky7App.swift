@@ -31,10 +31,6 @@ struct lucky7App: App {
                 .environmentObject(focusController)
                 .environmentObject(sessionTimer)
                 .environmentObject(sessionRecording)
-                // No notification prompt on launch — it used to fire here and
-                // landed on top of the first onboarding screen, asking before
-                // the user knew what it was for. `RecordingPage` requests it at
-                // the point it's actually needed (starting a session) instead.
                 .task {
                     // Roll completed weeks/months into recap videos and prune old slices.
                     await WrapRollupService.rollUpIfNeeded(context: container.mainContext)
@@ -49,9 +45,8 @@ extension Notification.Name {
     /// re-checks for a pending break even if scenePhase is already .active.
     static let shieldReturnTapped = Notification.Name("rushhour.shieldReturnTapped")
 
-    /// Posted when a screen wants the root TabView to jump back to the Home (Rush Hour) tab,
-    /// e.g. closing Session Analytics opened from History.
-    static let returnToHomeTab = Notification.Name("rushhour.returnToHomeTab")
+    /// Posted when a session flow closes and the root view should show My Sessions.
+    static let returnToMySessionsTab = Notification.Name("rushhour.returnToMySessionsTab")
 }
 
 // Registers as the notification delegate so the shield-return notification is an actual return
@@ -84,6 +79,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
+        // Already in the app, maybe mid-session: leave it in Notification Center without a banner.
+        if notification.request.identifier == WrappedNotification.id {
+            completionHandler([.list])
+            return
+        }
         // App is already in the foreground — drive the return silently; no stray banner.
         NotificationCenter.default.post(name: .shieldReturnTapped, object: nil)
         completionHandler([])
@@ -95,6 +95,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
+        if response.notification.request.identifier == WrappedNotification.id {
+            UserDefaults.standard.set(true, forKey: WrappedNotification.tappedKey)
+            completionHandler()
+            return
+        }
         NotificationCenter.default.post(name: .shieldReturnTapped, object: nil)
         completionHandler()
     }
