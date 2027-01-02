@@ -55,7 +55,7 @@ struct MonitorScreen: View {
                     monthStart: monthStart,
                     number: weekNumber,
                     sessions: sorted,
-                    totalDuration: sorted.reduce(0) { $0 + $1.actualDuration },
+                    totalDuration: sorted.reduce(0) { $0 + $1.focusDuration() },
                     isCurrent: monthStart == currentMonthStart && weekStart == currentWeekStart
                 )
             }
@@ -64,7 +64,7 @@ struct MonitorScreen: View {
             return MonthGroup(
                 id: monthStart,
                 weeks: weeks,
-                totalDuration: monthSessions.reduce(0) { $0 + $1.actualDuration },
+                totalDuration: monthSessions.reduce(0) { $0 + $1.focusDuration() },
                 isCurrentMonth: monthStart == currentMonthStart
             )
         }
@@ -505,7 +505,7 @@ struct SessionRow: View {
                     .font(.system(size: 16, weight: .black))
                     .foregroundColor(.black)
                     .lineLimit(2)
-                Text(TimeFormatter.longDuration(session.actualDuration))
+                Text(TimeFormatter.longDuration(session.focusDuration()))
                     .font(.system(size: 12, weight: .medium))
                     .foregroundColor(Color.black.opacity(0.7))
             }
@@ -521,7 +521,7 @@ struct SessionRow: View {
         .background(cardBackground)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(titleText), \(monthText) \(dayText)")
-        .accessibilityValue(TimeFormatter.longDuration(session.actualDuration))
+        .accessibilityValue(TimeFormatter.longDuration(session.focusDuration()))
         .accessibilityAddTraits(.isButton)
     }
 

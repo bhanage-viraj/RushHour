@@ -88,7 +88,7 @@ struct WrappedMedia {
     }
 
     static func load(_ year: YearWrapped, renderer: RideRenderer) async -> WrappedMedia {
-        let sessions = year.sessions.sorted { $0.actualDuration > $1.actualDuration }
+        let sessions = year.sessions.sorted { $0.focusDuration() > $1.focusDuration() }
         // 24 windows, so more videos than that would never be seen
         let videos = Array(sessions.compactMap { s in video(s).map { (url: $0, recorded: s.startTime) } }.prefix(24))
 
@@ -168,7 +168,7 @@ struct WrappedMedia {
     }
 
     private static func card(_ s: Session, wide: Bool, _ renderer: RideRenderer) -> MTLTexture {
-        renderer.texture([RideText.sessionCard(s.title.isEmpty ? "Untitled Session" : s.title, TimeFormatter.shortDuration(s.actualDuration), wide: wide)])
+        renderer.texture([RideText.sessionCard(s.title.isEmpty ? "Untitled Session" : s.title, TimeFormatter.shortDuration(s.focusDuration()), wide: wide)])
     }
 }
 
