@@ -18,7 +18,7 @@ struct WrappedBanner: View {
                 RadialGradient(colors: [.black.opacity(0.67), .black.opacity(0.27), .black.opacity(0.13)], center: UnitPoint(x: 0.5, y: 0.62), startRadius: 0, endRadius: 170)
                 VStack(spacing: 6) {
                     Image(.wrappedLogo).resizable().scaledToFit().frame(width: 206)
-                    Text(seen ? year.hours : "Tap to unlock").font(.system(size: 15.5, weight: .bold))
+                    Text(seen ? year.hours : "??h ??m").font(.system(size: 15.5, weight: .bold))
                 }
             }
             .foregroundStyle(.white)
