@@ -9,6 +9,7 @@ struct WrappedBanner: View {
     let isVisible: Bool
     @AppStorage(WrappedStoryScreen.seenKey) private var seen = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(WrappedNotification.tappedKey) private var notificationTapped = false
     @State private var isOpen = false
 
     var body: some View {
@@ -34,6 +35,12 @@ struct WrappedBanner: View {
         .buttonStyle(.plain)
         .accessibilityLabel("\(String(YearWrapped.year)) Wrapped, " + (seen ? "\(TimeFormatter.longDuration(year.focusSeconds)) of focus, watch again" : "start your ride"))
         .fullScreenCover(isPresented: $isOpen) { WrappedStoryScreen(year: year) }
+        .task { await WrappedNotification.schedule() }
+        .onChange(of: notificationTapped && isVisible, initial: true) { _, open in
+            guard open else { return }
+            notificationTapped = false
+            isOpen = true
+        }
     }
 }
 

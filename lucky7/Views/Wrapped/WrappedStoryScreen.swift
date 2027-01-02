@@ -47,7 +47,10 @@ struct WrappedStoryScreen: View {
         .onDisappear { story.close() }
         .onChange(of: scenePhase) { _, phase in story.setPaused(phase != .active, for: .background) }
         .onChange(of: story.scene) { _, scene in
-            if [.persona, .year, .share].contains(scene) { seen = true }
+            if [.persona, .year, .share].contains(scene) {
+                seen = true
+                WrappedNotification.cancel()
+            }
             isTyping = false
             if ![.phone, .newYear].contains(scene) { phoneIsUp = false }
             if UIAccessibility.isVoiceOverRunning { UIAccessibility.post(notification: .screenChanged, argument: nil) }
