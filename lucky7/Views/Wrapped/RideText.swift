@@ -154,7 +154,7 @@ nonisolated enum RideText {
             let start = CGPoint(x: -w / 2, y: -font.capHeight / 2)
             c.setLineJoin(.round)
             func outline(_ color: UIColor, _ thickness: CGFloat, down: CGFloat) {
-                let l = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: font, NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String): true]))
+                let l = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: font, .kern: 0, NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String): true]))
                 c.setTextDrawingMode(.stroke)
                 c.setStrokeColor(color.cgColor)
                 c.setLineWidth(thickness)
