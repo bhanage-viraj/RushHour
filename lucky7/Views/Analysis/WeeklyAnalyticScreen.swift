@@ -472,41 +472,44 @@ struct WeeklyAnalyticScreen: View {
                             }
                             .padding()
                             
-                            NavigationLink(destination: WrappedVideoScreen(
-                                kind: .weekly(
-                                    periodKey: weekPeriodKey,
-                                    periodEnd: weekPeriodEnd,
-                                    title: "Full-week Rewind",
-                                    periodLabel: recapRangeLabel,
-                                    duration: recapDuration
-                                ),
-                                videoFrames: videoFrames
-                            )) {
-                                ZStack{
-                                    SnapshotsView(images: displayFrame)
-                                        .foregroundColor(.white)
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 6)
-                                        .offset(y: -76)
+                            // The video is only made once the week is over.
+                            if weekPeriodEnd <= .now {
+                                NavigationLink(destination: WrappedVideoScreen(
+                                    kind: .weekly(
+                                        periodKey: weekPeriodKey,
+                                        periodEnd: weekPeriodEnd,
+                                        title: "Full-week Rewind",
+                                        periodLabel: recapRangeLabel,
+                                        duration: recapDuration
+                                    ),
+                                    videoFrames: videoFrames
+                                )) {
+                                    ZStack{
+                                        SnapshotsView(images: displayFrame)
+                                            .foregroundColor(.white)
+                                            .padding(.horizontal, 12)
+                                            .padding(.vertical, 6)
+                                            .offset(y: -76)
                                     
-                                    Image(systemName: "play.fill")
-                                        .font(.system(size: 16, weight: .black))
-                                        .foregroundColor(.white)
-                                        .zIndex(1)
-                                        .frame(width: 48, height: 48)
-                                        .background(Circle().fill(Color.black))
-                                        .overlay(alignment: .bottom) {
-                                            Text("Full-week recap")
-                                                .font(.system(size: 11, weight: .semibold))
-                                                .foregroundStyle(.black)
-                                                .fixedSize()
-                                                .offset(y: 18)
-                                        }
-                                        .offset(y: -32)
+                                        Image(systemName: "play.fill")
+                                            .font(.system(size: 16, weight: .black))
+                                            .foregroundColor(.white)
+                                            .zIndex(1)
+                                            .frame(width: 48, height: 48)
+                                            .background(Circle().fill(Color.black))
+                                            .overlay(alignment: .bottom) {
+                                                Text("Full-week recap")
+                                                    .font(.system(size: 11, weight: .semibold))
+                                                    .foregroundStyle(.black)
+                                                    .fixedSize()
+                                                    .offset(y: 18)
+                                            }
+                                            .offset(y: -32)
+                                    }
                                 }
+                                .accessibilityLabel("Play full-week recap")
+                                .accessibilityHint(recapRangeLabel)
                             }
-                            .accessibilityLabel("Play full-week recap")
-                            .accessibilityHint(recapRangeLabel)
                         }
                         
                         PatternBorderedCard(edges: [], cornerRadius: 24) {
