@@ -79,6 +79,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
+        // Already in the app, maybe mid-session: leave it in Notification Center without a banner.
+        if notification.request.identifier == WrappedNotification.id {
+            completionHandler([.list])
+            return
+        }
         // App is already in the foreground — drive the return silently; no stray banner.
         NotificationCenter.default.post(name: .shieldReturnTapped, object: nil)
         completionHandler([])
@@ -90,6 +95,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
+        if response.notification.request.identifier == WrappedNotification.id {
+            UserDefaults.standard.set(true, forKey: WrappedNotification.tappedKey)
+            completionHandler()
+            return
+        }
         NotificationCenter.default.post(name: .shieldReturnTapped, object: nil)
         completionHandler()
     }
